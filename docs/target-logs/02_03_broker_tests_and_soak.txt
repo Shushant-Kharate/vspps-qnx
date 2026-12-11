@@ -1,0 +1,76 @@
+### 02 broker tests through POSIX calls (vsbrokerd alone, no other VSPPS process)
+qnx# ./test_broker_target
+wake latency over 1000 samples: p50 381.6 us, p99 491.4 us, max 651.4 us
+36 passed, 0 failed
+
+### 03 full stack, 2-minute soak
+qnx# ./vspps.sh start
+starting vsbrokerd (PPS-compatible broker) at /pps
+VSPPS running. Cockpit: http://<target-ip>:8080/   logs: /data/vspps/log/vss_*.log
+Objects:
+VSPPS.Alerts
+VSPPS.Control
+VSPPS.Feeder
+VSPPS.Latency
+Vehicle
+Vehicle.ADAS.ABS
+Vehicle.Body.Lights.Beam.Low
+Vehicle.Cabin.HVAC
+Vehicle.Cabin.HVAC.Station.Row1.Driver
+Vehicle.Chassis.Accelerator
+Vehicle.Chassis.Brake
+Vehicle.Chassis.SteeringWheel
+Vehicle.Chassis.Tires
+Vehicle.Exterior
+Vehicle.Powertrain
+Vehicle.Powertrain.ElectricMotor
+Vehicle.Powertrain.TractionBattery
+Vehicle.Powertrain.TractionBattery.StateOfCharge
+Vehicle.Powertrain.TractionBattery.Temperature
+Vehicle.Powertrain.Transmission
+Vehicle.VehicleIdentification
+
+qnx# ./vspps.sh status
+ 1142808   1 data/vspps/vsbrokerd          40r RECEIVE        1                           
+ 1163289   1 data/vspps/vss_feeder         40f RECEIVE        1                           
+ 1175578   1 data/vspps/vss_guard          45f RECEIVE        1                           
+ 1175578   2 data/vspps/vss_guard          44f REPLY          1142808                     
+ 1175579   1 data/vspps/vss_gateway        10r REPLY          163853                      
+ 1175579   2 data/vspps/vss_gateway        10r REPLY          1142808                     
+--- /pps/vss/VSPPS.Feeder
+@VSPPS.Feeder
+period_us:n:10000
+priority:n:40
+ticks:n:12199
+jitter_max_us:n:11974
+jitter_p99_us:n:3077
+jitter_p50_us:n:515
+window_max_us:n:4164
+overruns:n:1
+mode::qnx
+fault::none
+--- /pps/vss/VSPPS.Latency
+@VSPPS.Latency
+samples:n:33638
+p50_us:n:330
+p99_us:n:738
+max_us:n:17680
+mode::qnx
+--- /pps/vss/VSPPS.Alerts
+@VSPPS.Alerts
+
+qnx# pidin -p vsbrokerd -p vss_feeder -p vss_guard -p vss_gateway
+     pid tid name                         prio STATE          Blocked                     
+ 1175579   1 data/vspps/vss_gateway        10r REPLY          163853                      
+ 1175579   2 data/vspps/vss_gateway        10r REPLY          1142808                     
+
+qnx# hogs -i 1 -% 1 | head -8
+      PID           NAME  MSEC PIDS  SYS       MEMORY
+  1175579  /data/vspps/v   130   1%   4%   1500k   0%
+  1163289  /data/vspps/v   226   1%   7%    776k   0%
+        1  procnto-smp-i   264   2%   8%     N/A  N/A
+  1142808  /data/vspps/v   609   5%  20%   5060k   0%
+        0         [idle]  2541  20%  84%      0k   0%
+        1         [idle]  2602  21%  86%      0k   0%
+        2         [idle]  2572  21%  85%      0k   0%
+

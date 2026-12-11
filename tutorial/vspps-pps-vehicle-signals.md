@@ -4,7 +4,7 @@ id: pps-vehicle-signal-bus
 categories: qnx,automotive,pps,qemu,resource-manager
 environments: Web
 status: Draft
-feedback link: https://github.com/<your-github-user>/vspps/issues
+feedback link: https://github.com/Shushant-Kharate/vspps-qnx/issues
 analytics account: 
 
 # Build a vehicle signal bus on QNX 8.0 (Windows + QEMU, no admin rights for the VM)
@@ -12,18 +12,18 @@ analytics account:
 ## Overview
 Duration: 3
 
-Every software-defined vehicle needs a **signal bus**: the battery manager publishes `StateOfCharge`, the HVAC app reads the cabin temperature, the cluster shows `Speed`. The industry is standardising the *names* of those signals as the **COVESA Vehicle Signal Specification (VSS)**, for example `Vehicle.Powertrain.TractionBattery.StateOfCharge.Current`.
+QNX 8.0 has no `/pps`. In this codelab you build a broker that brings it back and run a simulated EV on it.
 
-QNX has long had a file-based publish/subscribe model for this: **PPS (Persistent Publish/Subscribe)**. Objects are files, changes are pushed to subscribers, and any process (even `cat` and `echo`) can take part with `open()`, `read()` and `write()`. But **QNX SDP 8.0 from QNX Everywhere does not ship a `pps` server**. So in this codelab you run **vsbrokerd**, a small PPS-compatible broker written as a QNX **resource manager** (about 800 lines of C, 330 of them portable and unit-tested on Windows), and every PPS client works against it unchanged.
+In a car, the battery manager publishes the state of charge, the HVAC app reads the cabin temperature and the cluster shows the speed. Vehicle software is converging on COVESA Vehicle Signal Specification (VSS) names for these signals, such as `Vehicle.Powertrain.TractionBattery.StateOfCharge.Current`. QNX had a bus for them, PPS (Persistent Publish/Subscribe), where every signal is a file: changes are pushed to subscribers, and any process, even `cat` and `echo`, can take part with `open()`, `read()` and `write()`. QNX SDP 8.0 from QNX Everywhere installs no `pps` server. You will run `vsbrokerd`, a small PPS-compatible broker written as a QNX resource manager (about 800 lines of C, about 300 of them portable and unit-tested on Windows). The programs in this codelab and the shell work against it unchanged.
 
-You start on a **Windows 11 PC** and end with a running, validated vehicle signal bus on a QNX 8.0 virtual machine. Everything runs natively on Windows: no WSL, no Linux VM, no admin rights for the QNX VM itself.
+You start on a Windows 11 PC and end with a running, checked vehicle signal bus on a QNX 8.0 virtual machine. Everything runs natively on Windows: no WSL, no Linux VM, no admin rights for the QNX VM itself.
 
 ### What you'll build
 ![architecture](img/architecture.svg)
 
 1. A QNX 8.0 x86_64 image with `mkqnximage`, booted headless in QEMU for Windows.
-2. A PPS publisher in C, woken by a **QNX pulse timer**, and a subscriber that watches a whole directory with `.all?wait,delta`.
-3. The full VSPPS stack: a simulated EV publishing 23 VSS signals, an independent **guard** that catches out-of-range values, impossible jumps and silent sensors, and a browser cockpit.
+2. A PPS publisher in C, woken by a QNX pulse timer, and a subscriber that watches a whole directory with `.all?wait,delta`.
+3. The full VSPPS stack: a simulated EV publishing 23 VSS signals, a separate guard process that catches out-of-range values, impossible jumps and silent sensors, and a browser cockpit.
 4. A real-time experiment: saturate every CPU and watch which processes keep their timing.
 5. A look inside the broker: how a resource manager keeps a reader blocked until a writer publishes.
 
@@ -36,15 +36,15 @@ You start on a **Windows 11 PC** and end with a running, validated vehicle signa
 
 ### What you'll need
 - Windows 11 (or Windows 10 22H2), 8 GB RAM, 10 GB free disk
-- A free **QNX Everywhere** non-commercial licence (you create a myQNX account in step 2)
+- A free QNX Everywhere non-commercial licence (you create a myQNX account in step 2)
 - Python 3.11 or newer, Git for Windows
-- About 60 minutes the first time
+- About 100 minutes the first time, a third of it for the SDP download and install
 
 Positive
-: **No QNX yet?** You can preview the whole stack on Windows in mock mode (step 15) and come back. Mock mode is clearly labelled: it is a Python simulation, not QNX.
+: No QNX yet? You can preview the stack on Windows in mock mode (step 15) and come back. Mock mode is a Python simulation, not QNX, and the cockpit says so.
 
 ### How to read this codelab
-Commands are shown in boxes with a prompt that tells you **where** to type them:
+Commands are shown in boxes with a prompt that tells you where to type them:
 
 | prompt | where |
 |---|---|
@@ -52,20 +52,20 @@ Commands are shown in boxes with a prompt that tells you **where** to type them:
 | `cmd>` | a Command Prompt (`cmd.exe`) in the `vspps` folder, with the QNX environment loaded (step 2) |
 | `qnx#` | the QNX 8.0 shell, reached with `ssh` (step 5) |
 
-Each step ends with an **Expected output** block. The outputs shown are real, recorded on a Windows 11 laptop on 2026-12-11. If yours differs, look at **Troubleshooting** (step 16) before moving on.
+Each step ends with an expected output block. The outputs shown were recorded on a Windows 11 laptop on 2026-12-11. If yours differs, look at Troubleshooting (step 16) before moving on.
 
 ## Install QNX SDP 8.0 on Windows
 Duration: 15
 
-1. In a browser, open **https://qnx.software/en/developers/get-started/qnx-everywhere**, create a myQNX account and request the free **non-commercial** licence. Read and accept the licence terms yourself.
-2. Download and install the **QNX Software Center for Windows**. Start it, sign in, add your licence, and install **QNX SDP 8.0** into the default `C:\Users\<you>\qnx800`.
+1. In a browser, open **https://qnx.software/en/developers/get-started/qnx-everywhere**, create a myQNX account and request the free non-commercial licence. Read and accept the licence terms yourself.
+2. Download and install the QNX Software Center for Windows. Start it, sign in, add your licence, and install QNX SDP 8.0 into the default `C:\Users\<you>\qnx800`.
 3. Get the code:
 ```
 PS> cd $HOME\Desktop
-PS> git clone https://github.com/<your-github-user>/vspps.git
+PS> git clone https://github.com/Shushant-Kharate/vspps-qnx.git vspps
 PS> cd vspps
 ```
-4. Open a **Command Prompt** in the same folder and load the QNX environment. You need this in every new `cmd` window:
+4. Open a Command Prompt in the same folder and load the QNX environment. You need this in every new `cmd` window:
 ```
 cmd> call %USERPROFILE%\qnx800\qnxsdp-env.bat
 cmd> qcc -V
@@ -84,7 +84,7 @@ The SDP for Windows brings its own `make`, `sh` and `mkqnximage`, so everything 
 ## Install QEMU for Windows
 Duration: 5
 
-1. Open **https://www.qemu.org/download/#windows** and follow the link to the 64-bit Windows installers (`qemu.weilnetz.de/w64/`). Download the newest `qemu-w64-setup-<date>.exe` **and** its `.sha512` file.
+1. Open **https://www.qemu.org/download/#windows** and follow the link to the 64-bit Windows installers (`qemu.weilnetz.de/w64/`). Download the newest `qemu-w64-setup-<date>.exe` and its `.sha512` file.
 2. Check the download before you run it:
 ```
 PS> (Get-FileHash -Algorithm SHA512 $HOME\Downloads\qemu-w64-setup-<date>.exe).Hash.ToLower()
@@ -102,7 +102,7 @@ QEMU emulator version 11.1.93 (v11.2.0-rc3-12135-g148a6f05c2)
 ```
 
 Negative
-: **"Failed loading SDL3 library" and nothing else?** Some December 2026 builds ship `SDL2.dll` as *sdl2-compat*, which needs an `SDL3.dll` the installer does not include. Download the official Windows x64 release zip of SDL3 from **github.com/libsdl-org/SDL/releases**, and copy its `SDL3.dll` to `vspps\build\sdl3\`. The boot script in step 5 puts that folder first on `PATH`. We run QEMU without a window, but the DLL still has to load.
+: **"Failed loading SDL3 library" and nothing else?** Some December 2026 builds ship `SDL2.dll` as *sdl2-compat*, which needs an `SDL3.dll` the installer does not include. Download the official Windows x64 release zip of SDL3 from github.com/libsdl-org/SDL/releases, and copy its `SDL3.dll` to `vspps\build\sdl3\`. The boot script in step 5 puts that folder first on `PATH`. We run QEMU without a window, but the DLL still has to load.
 
 ## Build a QNX 8.0 target image
 Duration: 5
@@ -198,7 +198,7 @@ Speed:n:42.5
 ```
 The first write created the object `Vehicle`. Each attribute line is `name:encoding:value`. Empty encoding is a string, `n` a number, `b` a boolean.
 
-Open a **second** PowerShell window, log in again and subscribe. `wait` makes `read()` block until something changes; `delta` returns only what changed:
+Open a second PowerShell window, log in again and subscribe. `wait` makes `read()` block until something changes; `delta` returns only what changed:
 ```
 qnx# cat "/pps/vss/Vehicle?wait,delta"
 @Vehicle
@@ -209,10 +209,10 @@ The first delta read is the current state. Back in the first window, `echo "Spee
 @Vehicle
 Speed:n:50
 ```
-Write `Speed:n:50` again: nothing appears, because the value did not change. Press `Ctrl+C` to stop the subscriber. You have a publish/subscribe bus with zero lines of client code.
+Write `Speed:n:50` again: nothing appears, because the value did not change. Press `Ctrl+C` to stop the subscriber. No client code was needed: `echo` and `cat` are enough.
 
 Positive
-: **Have a real `pps` server?** If your image has QNX's `pps`, skip `vsbrokerd` and start `pps` instead; every later step works the same. `vspps.sh` picks whichever is available, and `VSPPS_BROKER=pps` or `VSPPS_BROKER=vsbrokerd` forces one.
+: Have QNX's own `pps` server? If your image has it, you can start `pps` instead of `vsbrokerd`. The later steps should work the same, but this is untested. `vspps.sh` picks whichever is available, and `VSPPS_BROKER=pps` or `VSPPS_BROKER=vsbrokerd` forces one.
 
 ## Map VSS onto PPS and generate the signal table
 Duration: 5
@@ -226,7 +226,7 @@ Expected output:
 ```
 23 signals in 17 PPS objects; 0 error(s), 0 warning(s)
 ```
-VSPPS uses one rule to map the VSS tree onto PPS: the **branch** becomes the object, the **leaf** becomes the attribute.
+VSPPS uses one rule to map the VSS tree onto PPS: the branch becomes the object, the leaf becomes the attribute.
 
 | VSS leaf | PPS object | attribute |
 |---|---|---|
@@ -234,7 +234,7 @@ VSPPS uses one rule to map the VSS tree onto PPS: the **branch** becomes the obj
 | `Vehicle.Powertrain.TractionBattery.StateOfCharge.Current` | `/pps/vss/Vehicle.Powertrain.TractionBattery.StateOfCharge` | `Current` |
 | `Vehicle.Cabin.HVAC.Station.Row1.Driver.Temperature` | `/pps/vss/Vehicle.Cabin.HVAC.Station.Row1.Driver` | `Temperature` |
 
-All objects sit directly in `/pps/vss` (a **flat** layout), so one subscription to the special `.all` object sees the whole bus, and the signals of one branch arrive together in one block.
+All objects sit directly in `/pps/vss` (a flat layout), so one subscription to the special `.all` object sees the whole bus, and the signals of one branch arrive together in one block.
 
 Generate the C table that every target program shares:
 ```
@@ -247,12 +247,12 @@ wrote ...\target\generated\vss_signals.h
 wrote ...\target\generated\vss_signals.c
 wrote ...\target\generated\PPS_LAYOUT.md
 ```
-Open `target/generated/PPS_LAYOUT.md`: each signal has its range, publish rate and maximum rate of change, taken from the spec. The guard enforces exactly these numbers.
+Open `target/generated/PPS_LAYOUT.md`: each signal has its range, publish rate and maximum rate of change, taken from the spec. `vss_guard` checks every update against them and raises an alert.
 
 ## Publish with a pulse-driven timer
 Duration: 8
 
-A real-time publisher should not `sleep()` in a loop: every wake-up is late by a bit and the period drifts. On QNX the idiomatic pattern is a **timer that delivers a pulse** to a channel the thread blocks on. Open `tutorial/code/pps_pub.c`; the core is:
+A real-time publisher should not `sleep()` in a loop: every wake-up is late by a bit and the period drifts. On QNX the usual pattern is a timer that delivers a pulse to a channel the thread blocks on. Open `tutorial/code/pps_pub.c`; the core is:
 ```c
 int chid = ChannelCreate(_NTO_CHF_PRIVATE);                 /* channel only this process may use */
 int coid = ConnectAttach(0, 0, chid, _NTO_SIDE_CHANNEL, 0);
@@ -291,7 +291,7 @@ Duration: 5
 int fd = open("/pps/vss/.all?wait,delta", O_RDONLY);
 ```
 - `.all` merges every object in the directory; each block starts with `@ObjectName`.
-- In **delta** mode one `read()` can return changes from several objects, so the code loops over lines.
+- In delta mode one `read()` can return changes from several objects, so the code loops over lines.
 
 ```
 cmd> qcc -Vgcc_ntox86_64 -o build\pps_sub tutorial\code\pps_sub.c
@@ -316,19 +316,33 @@ qnx# slay pps_pub pps_sub vsbrokerd
 ## The delta-mode trap: a silent sensor or a steady one?
 Duration: 5
 
-A guard must also catch a sensor that **stops publishing** (a crashed ECU sends nothing). The obvious design: remember when each attribute last arrived and alarm when it is too old. Try it in your head against delta mode:
+A guard must also catch a sensor that stops publishing (a crashed ECU sends nothing). The obvious design: remember when each attribute last arrived and alarm when it is too old. Try it in your head against delta mode:
 
 1. A tyre pressure is 241 kPa and stays 241 kPa.
 2. The publisher writes `FrontRightPressure:n:241` every second.
-3. Delta mode reports **changes**. You saw it in step 6: writing the same value again printed nothing. The steady pressure never shows up again, and the naive guard calls a perfectly healthy tyre sensor "stale".
+3. Delta mode reports changes. You saw it in step 6: writing the same value again printed nothing. The steady pressure never shows up again, and the naive guard calls a perfectly healthy tyre sensor "stale".
 
 See it yourself once the full stack runs (step 11):
 ```
 qnx# cat "/pps/vss/Vehicle.Chassis.Tires?wait,delta"
 ```
-Compare the first block with the later ones. In the VSPPS feeder, every block also carries `_seq` (a counter) and `_ts` (a CLOCK_MONOTONIC timestamp), which change on every write.
+Expected output (recorded, stopped after 3 seconds):
+```n@Vehicle.Chassis.Tires
+FrontLeftPressure:n:240
+FrontRightPressure:n:241
+RearLeftPressure:n:236
+RearRightPressure:n:237
+_seq:n:1943
+_ts:n:276617510645
+@Vehicle.Chassis.Tires
+_seq:n:2221
+_ts:n:277616988583
+@Vehicle.Chassis.Tires
+_seq:n:2499
+_ts:n:278616760924
+```nOnly the first block has the pressures. Every later block carries just `_seq` (a counter) and `_ts` (a CLOCK_MONOTONIC timestamp), which the feeder changes on every write.
 
-**The fix** used by `vss_guard`: a block that carries the publisher's `_ts` proves the publisher is alive, so it refreshes **every** signal of that object (`guard_touch_object()` in `target/src/guard_core.c`). A steady value stays fresh; a silent object still goes stale, because no block arrives at all.
+The fix used by `vss_guard`: a block that carries the publisher's `_ts` proves the publisher is alive, so it refreshes every signal of that object (`guard_touch_object()` in `target/src/guard_core.c`). A steady value stays fresh; a silent object still goes stale, because no block arrives at all.
 
 Positive
 : The repository has a regression test for this: `run_delta()` in `target/tests/test_core.c` replays a 240-second drive in delta mode. Without the heartbeat it raises false STALE alerts; with it, zero. Run it on Windows with `python tools/check_c.py`.
@@ -381,7 +395,7 @@ overruns:n:0
 --- /pps/vss/VSPPS.Alerts
 @VSPPS.Alerts
 ```
-Look at the first column of `pidin`: the guard's reader thread (44) is `REPLY`-blocked **on vsbrokerd**. That is a blocked `read()` of `.all?wait,delta`. And vsbrokerd shows priority **40**, although nobody started it at 40: it inherited the priority of the feeder whose `write()` it was serving (step 14 explains why). `VSPPS.Alerts` has no `count`: no alerts. Wait two minutes and run `status` again: a healthy drive must still show none.
+Look at the `pidin` lines: the guard's reader thread (44) is `REPLY`-blocked on vsbrokerd. That is a blocked `read()` of `.all?wait,delta`. vsbrokerd shows priority 40, although nobody started it at 40: it inherited the priority of the feeder whose `write()` it was serving (step 14 explains why). `VSPPS.Alerts` has no `count`: no alerts. Wait two minutes and run `status` again: a healthy drive must still show none.
 
 Now break the car on purpose. The feeder subscribes to `VSPPS.Control`:
 ```
@@ -412,37 +426,40 @@ qnx# ./rt_demo.sh
 It takes about 45 seconds. Real output from the 4-CPU VM of this codelab:
 ```
 == phase 1: idle system, feeder SCHED_FIFO 40
-priority:n:40 jitter_p99_us:n:1593 window_max_us:n:1563 overruns:n:0
-alerts raised in this phase: 0
+feeder: 200 ticks in 2 s; priority:n:40 jitter_p99_us:n:3451 window_max_us:n:4254 overruns:n:0
+p50_us:n:332 p99_us:n:758
+alerts raised in this phase: 0   last: ...
 cpu_hog: 4 threads spinning at SCHED_RR prio 9 for 12 s
 == phase 2: CPU hogs on every CPU at prio 9, feeder at 40 (expect: same jitter, 0 alerts)
-priority:n:40 jitter_p99_us:n:1766 window_max_us:n:1480 overruns:n:0
-alerts raised in this phase: 0
+feeder: 200 ticks in 2 s; priority:n:40 jitter_p99_us:n:2291 window_max_us:n:2138 overruns:n:0
+p50_us:n:329 p99_us:n:748
+alerts raised in this phase: 0   last: ...
 cpu_hog: 4 threads spinning at SCHED_RR prio 9 for 10 s
 == phase 3: feeder demoted to prio 5, below the hogs (expect: feeder starves, STALE alerts from vss_guard)
-priority:n:5 jitter_p99_us:n:1981 window_max_us:n:1985 overruns:n:0
-alerts raised in this phase: 20   last: last::no update for 3040 ms (limit 3000 ms) last_kind::STALE
+feeder: no statistics update for 2 s (starved); its last published numbers are stale
+p50_us:n:329 p99_us:n:752
+alerts raised in this phase: 20   last: last::no update for 3033 ms (limit 3000 ms) last_kind::STALE
 == restored feeder at priority 40
 ```
-1. **Idle.** The feeder runs at `SCHED_FIFO` 40.
-2. **Every CPU saturated.** `cpu_hog` starts one spinning thread **per CPU** at priority 9. The CPUs are 100% busy, yet the feeder's jitter stays about the same and no alert is raised. Higher priority always preempts lower priority. Your ssh session keeps working too: the shell and sshd run at the default priority 10, above the hogs. So does the broker, which runs at the priority of whoever it serves.
-3. **A priority mistake.** The feeder is restarted at priority 5, *below* the hogs, and starves. The guard's supervisor at 45 still runs, so STALE alerts appear.
+1. Idle: the feeder runs at `SCHED_FIFO` 40 and completes 100 ticks a second.
+2. Every CPU loaded: `cpu_hog` starts one spinning thread per CPU at priority 9. The CPUs are 100% busy, yet the feeder still completes 100 ticks a second and no alert is raised. Your ssh session keeps working too: the shell and sshd run at the default priority 10, above the hogs. So does the broker, which runs at the priority of whoever it serves.
+3. A priority mistake: the feeder is restarted at priority 5, below the hogs, and starves. It cannot even update its own statistics, which is what the `feeder:` line reports. The guard's supervisor at 45 still runs, so STALE alerts appear.
 
 Negative
-: These microseconds come from software emulation on a laptop. When the PC is busy with other programs, QEMU's timing gets worse in **every** phase. Compare the phases with each other, never with real hardware.
+: These microseconds come from software emulation on a laptop. When the PC is busy with other programs, QEMU's timing gets worse in every phase. Compare the phases with each other, never with real hardware.
 
 ## View the cockpit from your Windows browser
 Duration: 4
 
-Open **http://127.0.0.1:18080/** (QEMU forwards it to port 8080 in the VM). The badge reads **LIVE: QNX 8.0 target**, and the counter shows the PPS events per second the gateway relays. Try:
-- Move the **HVAC** slider. The gateway writes the actuator object, the feeder subscribes to it, and the cabin temperature follows over the next minute.
-- Click **Try to write Vehicle.Speed**. The gateway refuses with `only actuators are writable`: only signals the spec marks as actuators can be written, and only inside their range.
+Open **http://127.0.0.1:18080/** (QEMU forwards it to port 8080 in the VM). The badge reads LIVE: QNX 8.0 target, and the counter shows the PPS events per second the gateway relays. Try:
+- Move the HVAC slider. The gateway writes the actuator object, the feeder subscribes to it, and the cabin temperature follows over the next minute.
+- Click Try to write Vehicle.Speed. The gateway refuses with `only actuators are writable`: only signals the spec marks as actuators can be written, and only inside their range.
 - Click the fault buttons and watch the alerts panel.
 
 ## Inside the broker: a QNX resource manager
 Duration: 8
 
-Why did `cat`, `echo`, `ls` and your own programs talk to `/pps` without any library? Because on QNX a path can be owned by a **resource manager**, an ordinary process that receives the messages behind `open()`, `read()`, `write()`. Open `target/src/vsbrokerd.c`:
+Why did `cat`, `echo`, `ls` and your own programs talk to `/pps` without any library? Because on QNX a path can be owned by a resource manager, an ordinary process that receives the messages behind `open()`, `read()`, `write()`. Open `target/src/vsbrokerd.c`:
 
 ```c
 dispatch_t *dpp = dispatch_create();
@@ -454,27 +471,27 @@ resmgr_attach(dpp, &ra, "/pps", _FTYPE_ANY, _RESMGR_FLAG_DIR, &cf, &iof, &g_dir_
 ```
 `_RESMGR_FLAG_DIR` gives vsbrokerd everything *under* `/pps`; `io_open` receives the rest of the path (`vss/.all?wait,delta`) and parses the options itself.
 
-**The blocking read** is the heart of `?wait`. When a subscriber has nothing new, `io_read` does not answer:
+`?wait` works because `io_read` can leave a reader without a reply:
 ```c
 c->blocked = ctp->rcvid;          /* remember who is waiting */
 return _RESMGR_NOREPLY;           /* the client stays REPLY-blocked; no thread, no polling */
 ```
 Later, `io_write` applies the change and calls `wake_subscribers()`, which renders the delta for each waiting reader and answers it with `MsgReply(c->blocked, ...)`. That is the `REPLY` state you saw in `pidin`. `poll()`/`select()` work the same way via `iofunc_notify()` and `iofunc_notify_trigger()`, and a signal to a blocked reader arrives as `io_unblock`, which answers it with `EINTR`.
 
-**Priority inheritance.** QNX message passing runs the server at the priority of the client it is serving. When the feeder at 40 writes, vsbrokerd works at 40; when your shell at 10 writes, it works at 10. A single-threaded broker therefore never lets a low-priority writer delay a high-priority one by more than one short message. That is why vsbrokerd showed `40r` in `pidin`.
+Priority inheritance: QNX message passing runs the server at the priority of the client it is serving. When the feeder at 40 writes, vsbrokerd works at 40; when your shell at 10 writes, it works at 10. So a low-priority writer delays a high-priority one by at most one short message, even though the broker has one thread. That is why vsbrokerd showed `40r` in `pidin`.
 
-**Everything that is not QNX-specific** (object store, PPS text parsing, per-subscriber change tracking) lives in `target/src/broker_core.c` and is unit-tested on Windows by `python tools/check_c.py`. On the target, a separate test checks the behaviour through ordinary POSIX calls and measures how fast a write wakes a blocked reader:
+Everything that is not QNX-specific (object store, PPS text parsing, per-subscriber change tracking) lives in `target/src/broker_core.c` and is unit-tested on Windows by `python tools/check_c.py`. On the target, a separate test checks the behaviour through ordinary POSIX calls and measures how fast a write wakes a blocked reader:
 ```
 cmd> qcc -Vgcc_ntox86_64 -o build\test_broker_target target\tests\test_broker_target.c
 cmd> scp -F build\vm\key\ssh_config build\test_broker_target qnxvm:/data/
 qnx# /data/test_broker_target
-wake latency over 1000 samples: p50 140.7 us, p99 372.7 us, max 531.8 us
+wake latency over 1000 samples: p50 381.6 us, p99 491.4 us, max 651.4 us
 36 passed, 0 failed
 ```
 (It needs a broker at `/pps`: run it while the stack is up.)
 
 Negative
-: vsbrokerd implements the part of PPS that VSPPS and typical clients use. It keeps objects in RAM only (no persistence across reboots) and has no `?f=` filters, server objects or backlog purge notices. It is a teaching and demo broker, not a certified replacement for QNX PPS.
+: vsbrokerd implements the part of PPS that VSPPS and typical clients use. It keeps objects in RAM only (no persistence across reboots) and has no `?f=` filters, server objects or backlog purge notices. It is a teaching and demo broker, not a certified replacement for QNX PPS. Every object is world-writable (0666): any local process can publish any signal or inject a fault.
 
 ## No QNX yet? Preview in mock mode
 Duration: 3
@@ -484,7 +501,7 @@ Everything except the QNX target runs on Windows with Python 3.11:
 PS> cd host
 PS> python -m vspps mock
 ```
-Open http://127.0.0.1:8080/ (or the port it prints). The badge reads **MOCK MODE**: a Python simulation of the feeder, PPS (including delta mode) and the guard. Its timing numbers are Windows numbers, so they say nothing about QNX.
+Open http://127.0.0.1:8080/ (or the port it prints). The badge reads MOCK MODE: a Python simulation of the feeder, PPS (including delta mode) and the guard. Timing tiles in mock mode measure the Python mock, not QNX; ignore them.
 
 ## Troubleshooting
 Duration: 4
@@ -519,13 +536,13 @@ If QEMU is still running afterwards, stop it from Windows: `PS> Stop-Process -Na
 ## Congratulations
 Duration: 1
 
-You built a standards-named vehicle signal bus on QNX 8.0 and the broker under it. It is driven by pulse timers, served by a resource manager that blocks readers without polling and inherits its clients' priorities, validated by an independent higher-priority guard that understands PPS delta semantics, and observable from the shell, slog2 and a browser.
+You built a PPS-compatible broker, ran a VSS feeder and guard on it, and watched the guard catch a starved publisher.
 
 ### Next steps
 - Replace the simulated feeder with a CAN or SOME/IP source.
 - Restrict who may write actuator objects with file permissions in `io_open` or a QNX security policy.
 - Generate the table from the full COVESA VSS release with `vss-tools`, then run `vspps lint` on it.
-- Compare with QNX's open-source **QPP** (QNX POSIX PubSub), which generates its signal files from a VSS catalog.
+- Compare with QNX's open-source QPP (QNX POSIX PubSub), which generates its signal files from a VSS catalog.
 
 ### Reference
 - QNX 8.0 *Writing a Resource Manager* and C Library Reference: `resmgr_attach()`, `iofunc_notify()`, `MsgReply()`, `ChannelCreate()`, `timer_create()`, `MsgReceivePulse()`, `slog2f()`

@@ -68,7 +68,7 @@
 <header>
   <div>
     <h1>VSPPS Cockpit</h1>
-    <div class="sub">COVESA Vehicle Signal Specification on QNX Persistent Publish/Subscribe</div>
+    <div class="sub">COVESA Vehicle Signal Specification on a PPS-compatible broker (vsbrokerd)</div>
   </div>
   <span id="mode" class="badge down">connecting</span>
   <span class="spacer"></span>
@@ -87,7 +87,7 @@
         <text x="110" y="134" text-anchor="middle" font-size="13" fill="#8b949e" style="fill:#8b949e">km/h</text>
       </svg>
       <div class="kv">
-        <span class="k">Gear</span><span class="v"><span class="gear"><span id="gR">R</span><span id="gN">P</span><span id="gD">D</span></span></span>
+        <span class="k">Gear</span><span class="v"><span class="gear"><span id="gR">R</span><span id="gP">P</span><span id="gD">D</span></span></span>
         <span class="k">Motor power</span><span class="v" id="power">-</span>
         <span class="k" style="grid-column:1/-1"><div class="bar"><div id="powerBar"></div></div></span>
         <span class="k">Battery</span><span class="v" id="soc">-</span>
@@ -181,7 +181,7 @@ function renderCluster() {
   $("speedTxt").textContent = Math.round(speed);
   $("speedArc").setAttribute("stroke-dasharray", `${Math.min(100, speed / 200 * 100)} 100`);
   const g = val("Vehicle.Powertrain.Transmission.SelectedGear");
-  $("gR").className = g === -1 ? "on" : ""; $("gN").className = g === 0 ? "on" : ""; $("gD").className = g === 1 ? "on" : "";
+  $("gR").className = g === -1 ? "on" : ""; $("gP").className = g === 0 ? "on" : ""; $("gD").className = g === 1 ? "on" : "";
   const p = val("Vehicle.Powertrain.ElectricMotor.Power");
   $("power").textContent = p === undefined ? "-" : `${fmt(p)} kW${p < 0 ? " regen" : ""}`;
   $("powerBar").style.width = `${Math.min(100, Math.abs(p || 0) / 150 * 100)}%`;

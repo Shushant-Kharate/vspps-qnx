@@ -2,7 +2,7 @@
 
 1. builds and runs target/tests/test_core.c natively on the host (portable code: ppsio, guard, model)
 2. compiles every target program with -Wall -Wextra -Werror for x86_64-linux-musl against the
-   POSIX fallback (rt_posix.c) to catch type errors before the QNX SDP is available
+   POSIX fallback (rt_posix.c) to type-check QNX-only code without the SDP
 
 3. type-checks the QNX-only code (rt_qnx.c, slog2 in vss_guard.c, tutorial pps_pub.c) with
    -fsyntax-only against tools/qnx_stub, a hand-written header stub of the QNX 8.0 prototypes used

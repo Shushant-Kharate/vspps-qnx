@@ -84,32 +84,28 @@ static void publish_defaults(const char *root)
     }
 }
 
-typedef struct {
-    vehicle_model_t *m;
-} ctl_ctx_t;
-
 static void on_ctl(void *ctx, pps_event_t ev, const char *obj, const char *attr, const char *enc, const char *value)
 {
-    ctl_ctx_t *c = ctx;
+    vehicle_model_t *m = ctx;
     if (ev != PPS_EV_ATTR) {
         return;
     }
     if (strcmp(obj, "VSPPS.Control") == 0 && strcmp(attr, "fault") == 0) {
         vm_fault_t f = vm_fault_from_name(value);
-        if (f != c->m->fault) {
+        if (f != m->fault) {
             printf("vss_feeder: fault injection -> %s\n", vm_fault_name(f));
-            vm_set_fault(c->m, f);
+            vm_set_fault(m, f);
         }
     } else if (strcmp(attr, "Temperature") == 0) {
         double v;
         int is_bool;
         if (pps_value_to_double(enc, value, &v, &is_bool) == 0 && !is_bool) {
-            c->m->hvac_target = v;
+            m->hvac_target = v;
         }
     }
 }
 
-static void drain(int fd, ctl_ctx_t *ctx)
+static void drain(int fd, vehicle_model_t *m)
 {
     struct pollfd p = { .fd = fd, .events = POLLIN };
     while (poll(&p, 1, 0) > 0 && (p.revents & POLLIN)) {
@@ -119,7 +115,7 @@ static void drain(int fd, ctl_ctx_t *ctx)
             break;
         }
         buf[n] = '\0';
-        pps_parse(buf, on_ctl, ctx);
+        pps_parse(buf, on_ctl, m);
     }
 }
 
@@ -210,7 +206,6 @@ int main(int argc, char **argv)
 
     vehicle_model_t model;
     vm_init(&model);
-    ctl_ctx_t cctx = { &model };
 
     if (rt_set_priority(prio) != 0) {
         fprintf(stderr, "vss_feeder: continuing at default priority\n");
@@ -250,8 +245,8 @@ int main(int argc, char **argv)
         last_cyc = cyc;
         tick++;
 
-        if (ctl_fd != -1) drain(ctl_fd, &cctx);
-        if (hvac_fd != -1) drain(hvac_fd, &cctx);
+        if (ctl_fd != -1) drain(ctl_fd, &model);
+        if (hvac_fd != -1) drain(hvac_fd, &model);
 
         vm_step(&model, (double)period_ns / 1e9);
 

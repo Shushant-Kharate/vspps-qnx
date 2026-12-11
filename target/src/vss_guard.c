@@ -93,8 +93,8 @@ static void flush_block(block_t *b, uint64_t now)
         b->ts = 0;
         return;
     }
-    /* The first read is the current state. Its _ts may come from an earlier run (PPS persists
-     * objects), so it is stamped with the receive time and kept out of the latency statistics. */
+    /* The first read is the current state. Its _ts may predate this run (a broker with
+     * persistence, or a long-running feeder), so it is stamped with the receive time and kept out of the latency statistics. */
     uint64_t t = (b->ts && !g_initial_dump) ? b->ts : now;
     pthread_mutex_lock(&g_lock);
     if (b->ts && now >= b->ts && !g_initial_dump) {

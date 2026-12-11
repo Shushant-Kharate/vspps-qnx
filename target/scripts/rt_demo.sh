@@ -21,10 +21,24 @@ alert_count() {
     echo "${c:-0}"
 }
 
+feeder_ticks() {
+    t=$(grep '^ticks:n:' "$ROOT/VSPPS.Feeder" 2>/dev/null)
+    echo "${t#ticks:n:}"
+}
+
+# The feeder writes VSPPS.Feeder itself, once a second. A starved feeder cannot, so its
+# last statistics would be stale: check that the tick counter still moves before showing them.
 show() {
+    t1=$(feeder_ticks)
+    sleep 2
+    t2=$(feeder_ticks)
     now=$(alert_count)
     echo "== $1"
-    grep -E "jitter_p99_us|window_max_us|overruns|priority" "$ROOT/VSPPS.Feeder" | tr '\n' ' '; echo
+    if [ "$t1" = "$t2" ]; then
+        echo "feeder: no statistics update for 2 s (starved); its last published numbers are stale"
+    else
+        echo "feeder: $((t2 - t1)) ticks in 2 s; $(grep -E "jitter_p99_us|window_max_us|overruns|priority" "$ROOT/VSPPS.Feeder" | tr '\n' ' ')"
+    fi
     grep -E "p50_us|p99_us" "$ROOT/VSPPS.Latency" | tr '\n' ' '; echo
     echo "alerts raised in this phase: $((now - PHASE_START))   last: $(grep -E '^last(_kind)?:' "$ROOT/VSPPS.Alerts" | tr '\n' ' ')"
 }
@@ -41,19 +55,19 @@ restart_feeder() {
 restart_feeder 40
 sleep 3
 PHASE_START=$(alert_count)
-sleep 5
+sleep 3
 show "phase 1: idle system, feeder SCHED_FIFO 40"
 
 PHASE_START=$(alert_count)
 "$D/cpu_hog" -n "$HOG_THREADS" -p "$HOG_PRIO" -s 12 &
-sleep 10
+sleep 8
 show "phase 2: CPU hogs on every CPU at prio $HOG_PRIO, feeder at 40 (expect: same jitter, 0 alerts)"
 sleep 3
 
 restart_feeder 5
 PHASE_START=$(alert_count)
 "$D/cpu_hog" -n "$HOG_THREADS" -p "$HOG_PRIO" -s 10 &
-sleep 8
+sleep 6
 show "phase 3: feeder demoted to prio 5, below the hogs (expect: feeder starves, STALE alerts from vss_guard)"
 sleep 3
 

@@ -1,12 +1,11 @@
-"""vspps command line: gen | lint | mock | decode."""
+"""vspps command line: gen | lint | mock."""
 from __future__ import annotations
 
 import argparse
-import json
 import sys
 from pathlib import Path
 
-from . import codegen, ppsfmt, vss
+from . import codegen, vss
 
 REPO = Path(__file__).resolve().parents[2]
 DEFAULT_SPEC = REPO / "spec" / "vss_subset.json"
@@ -42,16 +41,8 @@ def cmd_mock(args) -> int:
     return 0
 
 
-def cmd_decode(args) -> int:
-    text = Path(args.file).read_text(encoding="utf-8") if args.file != "-" else sys.stdin.read()
-    out = [{"obj": b.obj, "attrs": b.attrs, "deleted_attrs": b.deleted_attrs, "deleted": b.deleted}
-           for b in ppsfmt.decode(text)]
-    print(json.dumps(out, indent=2))
-    return 0
-
-
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="vspps", description="COVESA VSS on QNX PPS - host tools")
+    ap = argparse.ArgumentParser(prog="vspps", description="COVESA VSS on a PPS-compatible QNX broker - host tools")
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("lint", help="check a VSS spec for PPS/real-time problems")
     p.add_argument("--spec", default=str(DEFAULT_SPEC))
@@ -65,8 +56,5 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8080)
     p.set_defaults(fn=cmd_mock)
-    p = sub.add_parser("decode", help="decode captured PPS text (e.g. `cat /pps/vss/.all`) to JSON")
-    p.add_argument("file", help="file path or - for stdin")
-    p.set_defaults(fn=cmd_decode)
     args = ap.parse_args(argv)
     return args.fn(args)
