@@ -51,8 +51,8 @@ $(OUT)/vss_gateway: src/vss_gateway.c src/gateway_core.c $(COMMON) | $(OUT)
 	$(CC) $(CFLAGS) -o $@ $^ -lsocket $(LDLIBS_COMMON)
 
 # PPS-compatible broker (resource manager) for SDP 8.0, which ships no pps server
-$(OUT)/vsbrokerd: src/vsbrokerd.c src/broker_core.c | $(OUT)
-	$(CC) $(CFLAGS) -o $@ $^
+$(OUT)/vsbrokerd: src/vsbrokerd.c src/broker_core.c src/vss_policy.c src/ppsio.c generated/vss_signals.c | $(OUT)
+	$(CC) $(CFLAGS) -o $@ $^ -lm
 
 $(OUT)/cpu_hog: src/cpu_hog.c | $(OUT)
 	$(CC) $(CFLAGS) -o $@ $^

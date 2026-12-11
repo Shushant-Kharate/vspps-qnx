@@ -14,9 +14,9 @@ cd host && python -m vspps lint
 ## Results
 | suite | result |
 |---|---|
-| `python -m pytest host/tests -v` | 32 passed |
-| `python tools/check_c.py`, C unit tests (`target/tests/test_core.c`, native Windows build) | 112 passed, 0 failed |
-| `python tools/check_c.py`, compile of `broker_core.c`, `vss_feeder`, `vss_guard`, `vss_gateway`, `cpu_hog`, `tutorial/code/pps_sub.c` for x86_64-linux-musl with `-Wall -Wextra -Werror` (POSIX `rt_posix.c`) | OK |
+| `python -m pytest host/tests -v` | 33 passed |
+| `python tools/check_c.py`, C unit tests (`target/tests/test_core.c`, native Windows build) | 138 passed, 0 failed |
+| `python tools/check_c.py`, compile of `broker_core.c`, `vss_policy.c`, `vss_feeder`, `vss_guard`, `vss_gateway`, `cpu_hog`, `tutorial/code/pps_sub.c` for x86_64-linux-musl with `-Wall -Wextra -Werror` (POSIX `rt_posix.c`) | OK |
 | `python tools/check_c.py`, type-check of `rt_qnx.c`, `vss_guard.c` with slog2, `tutorial/code/pps_pub.c` against `tools/qnx_stub` (QNX 8.0 prototypes) with `-Werror` | OK |
 | `python -m vspps lint` | `23 signals in 17 PPS objects; 0 error(s), 0 warning(s)` |
 | manual: cockpit in a browser against `python -m vspps mock --port 8765` | MOCK MODE badge, 285 PPS events/s, 0 alerts, steady 1 Hz signals show ages below 1 s (delta heartbeat works in the UI) |
@@ -49,14 +49,16 @@ installed with `make install TARGET=qnxvm SSH_OPTS="-F ../build/vm/key/ssh_confi
 | test | result |
 |---|---|
 | `ls /pps`, `which pps` on the stock image | no `/pps`, no `pps` binary |
-| `test_broker_target` (36 checks through POSIX calls) | 36 passed, 0 failed; wake latency of a blocked `.all?wait,delta` reader, 1000 samples: p50 382 us, p99 491 us, max 651 us ([log](target-logs/02_03_broker_tests_and_soak.txt)); earlier run p50 141 us, p99 373 us |
+| `test_broker_target` (36 checks through POSIX calls) | 36 passed, 0 failed; wake latency of a blocked `.all?wait,delta` reader, 1000 samples: p50 373 us, p99 522 us, max 939 us ([log](target-logs/02_03_broker_tests_and_soak.txt)) |
 | `./vspps.sh start` | starts vsbrokerd, feeder (40f), guard (45f supervisor, 44f reader), gateway (10r); unchanged client code |
-| 2-minute soak, host idle | 12,199 ticks, 1 overrun, 0 alerts; jitter p50 515 us, p99 3077 us; guard latency p50 330 us, p99 738 us (33,638 samples); vsbrokerd 5060k ([log](target-logs/02_03_broker_tests_and_soak.txt)). Earlier run: 12,699 ticks, 0 overruns, jitter p99 1650 us |
-| `rt_demo.sh` | phase 1: 200 ticks in 2 s, 0 alerts; phase 2 (4 hogs, prio 9): 200 ticks in 2 s, 0 overruns, 0 alerts; phase 3 (feeder prio 5): feeder silent, 20 STALE alerts ([log](target-logs/04_06_rt_demo_delta_faults.txt)) |
+| 2-minute soak, host idle | 12,195 ticks, 5 overruns, 0 alerts; jitter p50 520 us, p99 2914 us; guard latency p50 355 us, p99 907 us (33,619 samples); vsbrokerd 5076k ([log](target-logs/02_03_broker_tests_and_soak.txt)) |
+| `rt_demo.sh` | phase 1: 200 ticks in 2 s, 0 alerts; phase 2 (4 hogs, prio 9): 200 ticks in 2 s, 0 overruns, 0 alerts; phase 3 (feeder prio 5): feeder silent, 20 STALE alerts; no RATE alert from the feeder restarts ([log](target-logs/04_06_rt_demo_delta_faults.txt)) |
 | checklist 3: `cat "/pps/vss/Vehicle.Chassis.Tires?wait,delta"` | first block: all 4 pressures + `_seq`/`_ts`; later blocks only `_seq`/`_ts`, once a second |
-| faults | `tire_leak` -> RANGE; `speed_spike` -> RATE; `stale_steering` -> STALE `no update for 272 ms (limit 250 ms)`; all in `slog2info -b vss_guard` ([log](target-logs/04_06_rt_demo_delta_faults.txt)) |
+| faults | `tire_leak` -> RANGE; `speed_spike` -> RATE; `stale_steering` -> STALE `no update for 254 ms (limit 250 ms)`; all in `slog2info -b vss_guard` ([log](target-logs/04_06_rt_demo_delta_faults.txt)) |
 | gateway | `/api/snapshot` JSON; `/api/set` HVAC -> `{"ok":true}`; `Vehicle.Speed` -> `only actuators are writable`; cockpit LIVE badge in a browser ([log](target-logs/07_gateway.txt)) |
+| strict mode, `VSPPS_STRICT=1 ./vspps.sh start` | out-of-range, non-numeric and unknown-attribute writes fail (exit status 1) and are logged by vsbrokerd; with `tire_leak` the stored pressure stays at or above 150 kPa and the guard reports the tyres STALE ([log](target-logs/08_strict_mode.txt)) |
 | host under load (other programs ~70% CPU) | jitter p50 5.5 ms, p99 6.6 ms, 16 overruns: QEMU TCG timing follows host load |
+| QEMU without `qemu-timer.ps1` | 128 ticks in 2 s instead of 200, soak jitter p50 5.6 ms: Windows 11 gave the windowless QEMU process the 15.6 ms timer. Fixed by opting QEMU out of timer throttling |
 
 Bugs found on the target and fixed (both covered by `test_broker_target`):
 - `ls /pps` printed nothing: QNX 8.0 `readdir()` sends `_IO_XTYPE_READDIR`, which `io_read` rejected. Now accepted.

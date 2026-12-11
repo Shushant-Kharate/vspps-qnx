@@ -103,6 +103,8 @@ class MockBus:
         if "_ts" in attrs:
             self.lat_us.append((now_ns - attrs["_ts"]) / 1000.0)
             self.lat_us = self.lat_us[-5000:]
+        if "_seq" in attrs:
+            self.guard.seq(obj, attrs["_seq"])
         for attr, val in attrs.items():
             for a in self.guard.update(obj, attr, val, t):
                 self._alert(a)

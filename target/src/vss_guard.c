@@ -82,7 +82,7 @@ typedef struct {
     const char *obj;
     int n;
     const char *attr[MAX_ATTRS], *enc[MAX_ATTRS], *val[MAX_ATTRS];
-    uint64_t ts;
+    uint64_t ts, seq;
 } block_t;
 
 static void flush_block(block_t *b, uint64_t now)
@@ -91,6 +91,7 @@ static void flush_block(block_t *b, uint64_t now)
         b->obj = NULL;
         b->n = 0;
         b->ts = 0;
+        b->seq = 0;
         return;
     }
     /* The first read is the current state. Its _ts may predate this run (a broker with
@@ -103,6 +104,11 @@ static void flush_block(block_t *b, uint64_t now)
         g_lat_n++;
         if (us > g_lat_max) g_lat_max = us;
     }
+    if (b->seq && guard_object_seq(&g_guard, b->obj, b->seq) && !g_quiet) {
+        printf("vss_guard: publisher of %s restarted (_seq %llu); rate check resumes from its next value\n",
+               b->obj, (unsigned long long)b->seq);
+        fflush(stdout);
+    }
     for (int i = 0; i < b->n; i++) {
         guard_update(&g_guard, b->obj, b->attr[i], b->enc[i], b->val[i], t);
     }
@@ -114,6 +120,7 @@ static void flush_block(block_t *b, uint64_t now)
     b->obj = NULL;
     b->n = 0;
     b->ts = 0;
+    b->seq = 0;
 }
 
 static void on_pps(void *ctx, pps_event_t ev, const char *obj, const char *attr, const char *enc, const char *value)
@@ -129,6 +136,10 @@ static void on_pps(void *ctx, pps_event_t ev, const char *obj, const char *attr,
     }
     if (strcmp(attr, "_ts") == 0) {
         b->ts = strtoull(value, NULL, 10);
+        return;
+    }
+    if (strcmp(attr, "_seq") == 0) {
+        b->seq = strtoull(value, NULL, 10);
         return;
     }
     if (b->n < MAX_ATTRS) {

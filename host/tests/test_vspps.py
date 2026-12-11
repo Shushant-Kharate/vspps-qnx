@@ -209,6 +209,17 @@ def test_delta_mode_with_heartbeat_is_silent_and_still_catches_silence():
     assert [(a.kind, a.path) for a in g.alerts] == [("STALE", "Vehicle.Chassis.SteeringWheel.Angle")]
 
 
+def test_publisher_restart_is_a_new_session():
+    """A restarted feeder resets its model; that jump must not be rated against the old session."""
+    g = Guard(SIGNALS)
+    o, a = "Vehicle.Cabin.HVAC", "AmbientAirTemperature"
+    assert not g.seq(o, 500) and g.update(o, a, 24.0, 10.0) == []
+    assert g.seq(o, 3)                                         # _seq went backwards: restart
+    assert g.update(o, a, 31.0, 12.0) == []                    # 3.5 C/s across the restart: no RATE
+    assert not g.seq(o, 4)
+    assert [x.kind for x in g.update(o, a, 40.0, 13.0)] == ["RATE"]   # in-session jump still caught
+
+
 def test_touch_refreshes_rate_baseline():
     g = Guard(SIGNALS)
     g.update("Vehicle", "Speed", 0.0, 1.0)

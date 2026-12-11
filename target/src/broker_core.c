@@ -194,6 +194,10 @@ static int for_each_line(const char *buf, size_t len, bk_obj_t *o, broker_t *b, 
         if (parse_line(s, n, &l) != 0) return EINVAL;
         bk_attr_t *a = find_attr(o, l.name);
         if (!apply) {
+            if (!l.del && b->check) {
+                int rc = b->check(b->check_ctx, o, l.name, l.enc, l.val);
+                if (rc != 0) return rc;
+            }
             if (!a && !l.del) new_attrs++;
             continue;
         }

@@ -35,8 +35,8 @@ def main() -> int:
     exe = out / ("test_core.exe" if os.name == "nt" else "test_core")
     target = ["-target", "x86_64-windows-gnu"] if os.name == "nt" else []
     run(ZIG + target + WARN + ["-O1", "-o", exe, TESTS / "test_core.c", SRC / "ppsio.c", SRC / "guard_core.c",
-                               SRC / "vehicle_model.c", SRC / "gateway_core.c", SRC / "broker_core.c", GEN / "vss_signals.c",
-                               "-lm"])
+                               SRC / "vehicle_model.c", SRC / "gateway_core.c", SRC / "broker_core.c", SRC / "vss_policy.c",
+                               GEN / "vss_signals.c", "-lm"])
     run([exe])
     common = [SRC / "ppsio.c", SRC / "guard_core.c", SRC / "vehicle_model.c", SRC / "rt_posix.c", GEN / "vss_signals.c"]
     for prog in ("vss_feeder", "vss_guard", "vss_gateway", "cpu_hog"):
@@ -45,6 +45,7 @@ def main() -> int:
             extra + ["-lpthread", "-lm"])
     # vsbrokerd.c is QNX-only (resource manager); its portable core is built and tested above and here
     run(ZIG + ["-target", "x86_64-linux-musl"] + WARN + ["-O2", "-c", "-o", out / "broker_core.o", SRC / "broker_core.c"])
+    run(ZIG + ["-target", "x86_64-linux-musl"] + WARN + ["-O2", "-c", "-o", out / "vss_policy.o", SRC / "vss_policy.c"])
     tut = REPO / "tutorial" / "code"
     run(ZIG + ["-target", "x86_64-linux-musl"] + WARN + ["-O2", "-o", out / "pps_sub", tut / "pps_sub.c"])
     # 3. syntax/type check of the QNX-only code against tools/qnx_stub (prototypes transcribed from the

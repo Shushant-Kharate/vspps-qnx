@@ -1,6 +1,6 @@
 ### 07 gateway, from Windows through the QEMU port forward (127.0.0.1:18080 -> target :8080)
 PS> GET /api/snapshot (first 300 chars)
-{"Vehicle":{"Speed":37.7906,"TraveledDistance":12000.5,"_seq":14507,"_ts":322389606687},"Vehicle.Powertrain":{"Range":374.599,"_seq":14289,"_ts":321610155038},"Vehicle.Powertrain.ElectricMotor":{"Speed":2732,"Power":34.5254,"_seq":14508,"_ts":322390740038},"Vehicle.Powertrain.TractionBattery":{"Curr
+{"Vehicle":{"Speed":48.3591,"TraveledDistance":12000.1,"_seq":3401,"_ts":380371721369},"Vehicle.Powertrain":{"Range":374.678,"_seq":3324,"_ts":380112337956},"Vehicle.Powertrain.ElectricMotor":{"Speed":3496,"Power":12.1759,"_seq":3402,"_ts":380372527797},"Vehicle.Powertrain.TractionBattery":{"Current
 
 PS> POST /api/set {"path":"Vehicle.Cabin.HVAC.Station.Row1.Driver.Temperature","value":23}
 {"ok":true}

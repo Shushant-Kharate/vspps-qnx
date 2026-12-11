@@ -19,7 +19,11 @@ PORT=${PORT:-8080}
 #   VSPPS_BROKER=auto (default)  use /pps if it is already mounted, else the QNX 'pps' server if it
 #                                is installed, else vsbrokerd (ours; SDP 8.0 ships no pps)
 #   VSPPS_BROKER=vsbrokerd|pps   force one
+#   VSPPS_STRICT=1               start vsbrokerd in strict mode: writes to /pps/vss that break the
+#                                VSS spec (unknown attribute, wrong type, out of range) are refused
 BROKER=${VSPPS_BROKER:-auto}
+STRICT_OPT=""
+[ "${VSPPS_STRICT:-0}" = 1 ] && STRICT_OPT="-s vss"
 start_pps() {
     if [ -d /pps ]; then
         echo "using the PPS service already mounted at /pps"
@@ -34,8 +38,8 @@ start_pps() {
         exit 1
     elif [ -x "$D/vsbrokerd" ]; then
         mkdir -p "$LOG"
-        echo "starting vsbrokerd (PPS-compatible broker) at /pps"
-        "$D/vsbrokerd" -m /pps > "$LOG/vsbrokerd.log" 2>&1 &
+        echo "starting vsbrokerd (PPS-compatible broker) at /pps${STRICT_OPT:+, strict mode}"
+        "$D/vsbrokerd" -m /pps $STRICT_OPT > "$LOG/vsbrokerd.log" 2>&1 &
     else
         echo "No PPS service: /pps does not exist, no 'pps' on PATH and no $D/vsbrokerd."
         exit 1

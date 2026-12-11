@@ -1,0 +1,55 @@
+### 08 strict mode: vsbrokerd -s vss refuses writes that break the VSS spec
+qnx# VSPPS_STRICT=1 ./vspps.sh start | head -2
+starting vsbrokerd (PPS-compatible broker) at /pps, strict mode
+VSPPS running. Cockpit: http://<target-ip>:8080/   logs: /data/vspps/log/vss_*.log
+
+qnx# echo 'Speed:n:400' >> /pps/vss/Vehicle; echo exit status $?
+exit status 1
+
+qnx# echo 'Speed:n:fast' >> /pps/vss/Vehicle; echo exit status $?
+exit status 1
+
+qnx# echo 'Sped:n:40' >> /pps/vss/Vehicle; echo exit status $?
+exit status 1
+
+qnx# echo 'Speed:n:42' >> /pps/vss/Vehicle; echo exit status $?
+exit status 0
+
+qnx# grep -E '^(Speed|Sped)' /pps/vss/Vehicle
+Speed:n:29.2057
+
+qnx# echo fault::tire_leak >> /pps/vss/VSPPS.Control; sleep 20; cat /pps/vss/VSPPS.Alerts
+@VSPPS.Alerts
+count:n:6
+last::no update for 3035 ms (limit 3000 ms)
+last_path::Vehicle.Chassis.Tires.RearRightPressure
+last_kind::STALE
+_ts:n:340694303527
+
+qnx# grep -c 'FrontLeftPressure:n:1[0-4][0-9]' /pps/vss/Vehicle.Chassis.Tires; grep FrontLeftPressure /pps/vss/Vehicle.Chassis.Tires
+0
+FrontLeftPressure:n:155
+
+qnx# echo fault::none >> /pps/vss/VSPPS.Control; sleep 3
+
+qnx# cat log/vsbrokerd.log | head -8
+vsbrokerd: serving PPS-compatible objects at /pps
+vsbrokerd: strict mode: writes to /pps/vss/ must follow the VSS spec
+vsbrokerd: rejected write #1 to vss/Vehicle: Vehicle.Speed: 400 km/h outside 0..250
+vsbrokerd: rejected write #2 to vss/Vehicle: Vehicle.Speed: expected a finite number, got 'n:fast'
+vsbrokerd: rejected write #3 to vss/Vehicle: Vehicle.Sped is not in the VSS spec
+vsbrokerd: rejected write #4 to vss/Vehicle.Chassis.Tires: Vehicle.Chassis.Tires.FrontLeftPressure: 147 kPa outside 150..350
+vsbrokerd: rejected write #5 to vss/Vehicle.Chassis.Tires: Vehicle.Chassis.Tires.FrontLeftPressure: 139 kPa outside 150..350
+vsbrokerd: rejected write #6 to vss/Vehicle.Chassis.Tires: Vehicle.Chassis.Tires.FrontLeftPressure: 131 kPa outside 150..350
+
+qnx# tail -3 log/vss_feeder.log
+vss_feeder: ticks=2799 jitter p99=3731 us max=14016 us window=11843 us overruns=7 speed=50.0
+vss_feeder: ticks=2899 jitter p99=3803 us max=14016 us window=4948 us overruns=7 speed=50.0
+vss_feeder: ticks=2999 jitter p99=3803 us max=14016 us window=5382 us overruns=7 speed=50.0
+
+qnx# slog2info -b vss_guard | tail -4
+Dec 11 10:46:23.330              vss_guard.2015259               alerts      0  STALE Vehicle.Chassis.Tires.FrontLeftPressure: no update for 3035 ms (limit 3000 ms)
+Dec 11 10:46:23.331              vss_guard.2015259               alerts      0  STALE Vehicle.Chassis.Tires.FrontRightPressure: no update for 3035 ms (limit 3000 ms)
+Dec 11 10:46:23.332              vss_guard.2015259               alerts      0  STALE Vehicle.Chassis.Tires.RearLeftPressure: no update for 3035 ms (limit 3000 ms)
+Dec 11 10:46:23.333              vss_guard.2015259               alerts      0  STALE Vehicle.Chassis.Tires.RearRightPressure: no update for 3035 ms (limit 3000 ms)
+

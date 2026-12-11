@@ -118,6 +118,8 @@ class Guard:
         self.by_obj_attr = {(s.obj, s.attr): s for s in signals}
         self.last: dict[str, tuple[float, float]] = {}   # path -> (value, t)
         self.stale_reported: set[str] = set()
+        self.rate_base: set[str] = set()   # paths whose last value may be used for the rate check
+        self.last_seq: dict[str, int] = {}   # obj -> last _seq
         self.stale_floor_s = stale_floor_s
         self.alerts: list[Alert] = []
 
@@ -150,7 +152,7 @@ class Guard:
         if sig.max is not None and v > sig.max:
             out.append(self._raise("RANGE", sig.path, f"{v:g} {sig.unit} above max {sig.max}", t))
         prev = self.last.get(sig.path)
-        if prev is not None and sig.max_rate is not None:
+        if prev is not None and sig.max_rate is not None and sig.path in self.rate_base:
             dt = t - prev[1]
             if dt > 0:
                 rate = abs(v - prev[0]) / dt
@@ -158,8 +160,21 @@ class Guard:
                     out.append(self._raise("RATE", sig.path,
                                            f"changed {rate:.0f} {sig.unit}/s, limit {sig.max_rate}", t))
         self.last[sig.path] = (v, t)
+        self.rate_base.add(sig.path)
         self.stale_reported.discard(sig.path)
         return out
+
+    def seq(self, obj: str, seq: int) -> bool:
+        """Publisher session check (guard_object_seq in guard_core.c): a _seq that does not increase means
+        the publisher restarted, so the rate baselines of the object's signals are dropped. Call before update()."""
+        prev = self.last_seq.get(obj)
+        self.last_seq[obj] = seq
+        if prev is None or seq > prev:
+            return False
+        for (o, _attr), sig in self.by_obj_attr.items():
+            if o == obj:
+                self.rate_base.discard(sig.path)
+        return True
 
     def touch(self, obj: str, t: float) -> None:
         """Heartbeat for a block of `obj` that carried the publisher's _ts (see guard_touch_object in

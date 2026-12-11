@@ -23,7 +23,11 @@
  * Message-driven priority inheritance means the broker runs at the priority of the client it is
  * serving (the 100 Hz SCHED_FIFO feeder lifts it, a low-priority writer does not).
  *
- *   vsbrokerd [-m mount] [-v]          default mount /pps
+ * Strict mode (-s <dir>, e.g. -s vss): writes to objects in <dir> are checked against the generated
+ * VSS table before they are applied (vss_policy.c). A write with an unknown attribute, a wrong type or
+ * an out-of-range value fails with EINVAL; nothing is applied and no subscriber sees it.
+ *
+ *   vsbrokerd [-m mount] [-s dir] [-v]          default mount /pps, strict mode off
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -42,6 +46,7 @@ struct bocb;
 #include <sys/stat.h>
 
 #include "broker_core.h"
+#include "vss_policy.h"
 
 #define IO_BUF (64 * 1024)
 
@@ -70,7 +75,25 @@ static struct bocb   *g_ocbs;
 static iofunc_attr_t  g_dir_attr, g_obj_attr;
 static int            g_verbose;
 static char           g_buf[IO_BUF];
-static unsigned long  g_writes, g_wakeups;
+static unsigned long  g_writes, g_wakeups, g_rejected;
+static const char    *g_strict_dir;          /* -s: directory whose objects follow the VSS spec */
+
+/* strict mode: refuse a line that breaks the VSS spec (see vss_policy.h) */
+static int strict_check(void *ctx, const bk_obj_t *o, const char *attr, const char *enc, const char *val)
+{
+    (void)ctx;
+    if (strcmp(o->dir, g_strict_dir) != 0) return 0;
+    char why[160];
+    int rc = vss_policy_check(o->name, attr, enc, val, why, sizeof(why));
+    if (rc != 0) {
+        g_rejected++;
+        /* a faulty publisher may retry 100 times a second: log the first 20, then every 1000th */
+        if (g_verbose || g_rejected <= 20 || g_rejected % 1000 == 0) {
+            printf("vsbrokerd: rejected write #%lu to %s/%s: %s\n", g_rejected, o->dir, o->name, why);
+        }
+    }
+    return rc;
+}
 
 /* ---------------------------------------------------------------- read side */
 
@@ -408,12 +431,13 @@ int main(int argc, char **argv)
 {
     const char *mount = "/pps";
     int opt;
-    while ((opt = getopt(argc, argv, "m:v")) != -1) {
+    while ((opt = getopt(argc, argv, "m:s:v")) != -1) {
         switch (opt) {
         case 'm': mount = optarg; break;
+        case 's': g_strict_dir = optarg; break;
         case 'v': g_verbose = 1; break;
         default:
-            fprintf(stderr, "usage: %s [-m mount] [-v]\n", argv[0]);
+            fprintf(stderr, "usage: %s [-m mount] [-s dir] [-v]\n", argv[0]);
             return 1;
         }
     }
@@ -423,6 +447,9 @@ int main(int argc, char **argv)
         return 1;
     }
     bk_init(&g_b);
+    if (g_strict_dir) {
+        g_b.check = strict_check;
+    }
 
     dispatch_t *dpp = dispatch_create();
     if (!dpp) {
@@ -454,6 +481,9 @@ int main(int argc, char **argv)
     }
     setvbuf(stdout, NULL, _IOLBF, 0);               /* log lines show up promptly in a file */
     printf("vsbrokerd: serving PPS-compatible objects at %s\n", mount);
+    if (g_strict_dir) {
+        printf("vsbrokerd: strict mode: writes to %s/%s/ must follow the VSS spec\n", mount, g_strict_dir);
+    }
 
     dispatch_context_t *ctp = dispatch_context_alloc(dpp);
     for (;;) {

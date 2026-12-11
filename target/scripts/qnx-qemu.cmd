@@ -20,7 +20,10 @@ if not exist "%VM%\output\ifs.bin" (
   exit /b 1
 )
 cd /d "%VM%"
-del /q output\qemu.out 2>nul
+del /q output\qemu.out output\qemu.pid 2>nul
+rem Windows 11 gives a windowless process the 15.6 ms timer, which slows the guest's 100 Hz loop to
+rem 64 Hz. qemu-timer.ps1 opts this QEMU process out of that throttling once it has started.
+start "" /b powershell -NoProfile -ExecutionPolicy Bypass -File "%HERE%qemu-timer.ps1" -PidFile "%VM%\output\qemu.pid"
 qemu-system-x86_64.exe -accel tcg,thread=multi -cpu max -smp 4 -m 1G ^
   -kernel output\ifs.bin -drive file=output\disk-qemu.vmdk,if=ide,id=drv0 ^
   -netdev user,id=net0,hostfwd=tcp:127.0.0.1:2222-:22,hostfwd=tcp:127.0.0.1:%GW_PORT%-:8080 ^

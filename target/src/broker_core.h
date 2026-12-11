@@ -44,11 +44,17 @@ typedef struct {
     uint64_t  gen;                /* max generation of any change to this object */
 } bk_obj_t;
 
+/* Optional write policy: called for every set line of a write, before anything is applied.
+ * Return 0 to allow it, or an errno (e.g. EINVAL) to refuse the whole write. */
+typedef int (*bk_check_fn)(void *ctx, const bk_obj_t *o, const char *attr, const char *enc, const char *val);
+
 typedef struct {
     bk_obj_t obj[BK_MAX_OBJS];
     char     dirs[BK_MAX_DIRS][BK_PATH_MAX];
     int      ndirs;
     uint64_t gen;
+    bk_check_fn check;            /* NULL = accept any well-formed line (PPS behaviour) */
+    void    *check_ctx;
 } broker_t;
 
 typedef struct {
@@ -74,7 +80,8 @@ int       bk_index(const broker_t *b, const bk_obj_t *o);
 int       bk_unlink(broker_t *b, bk_obj_t *o);
 
 /* Apply PPS-format text: "attr:enc:value" sets, "-attr" deletes, empty lines and "@obj" lines are
- * ignored. All lines are validated before anything is applied. Returns 0 or EINVAL. */
+ * ignored. All lines are validated (format, then b->check if set) before anything is applied.
+ * Returns 0, EINVAL, ENOSPC or the error returned by b->check. */
 int bk_write(broker_t *b, bk_obj_t *o, const char *buf, size_t len);
 
 /* Render "@name\n" plus every attribute. Returns bytes written (0 if it does not fit). */

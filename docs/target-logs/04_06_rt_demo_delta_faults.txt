@@ -1,19 +1,19 @@
 ### 04 rt_demo.sh (stack from log 03 still running)
 qnx# ./rt_demo.sh
 == phase 1: idle system, feeder SCHED_FIFO 40
-feeder: 200 ticks in 2 s; priority:n:40 jitter_p99_us:n:3451 window_max_us:n:4254 overruns:n:0 
-p50_us:n:332 p99_us:n:758 
-alerts raised in this phase: 0   last: last::changed 4 celsius/s, limit 2 last_kind::RATE 
+feeder: 200 ticks in 2 s; priority:n:40 jitter_p99_us:n:2898 window_max_us:n:4720 overruns:n:0 
+p50_us:n:351 p99_us:n:724 
+alerts raised in this phase: 0
 cpu_hog: 4 threads spinning at SCHED_RR prio 9 for 12 s
 == phase 2: CPU hogs on every CPU at prio 9, feeder at 40 (expect: same jitter, 0 alerts)
-feeder: 200 ticks in 2 s; priority:n:40 jitter_p99_us:n:2291 window_max_us:n:2138 overruns:n:0 
-p50_us:n:329 p99_us:n:748 
-alerts raised in this phase: 0   last: last::changed 4 celsius/s, limit 2 last_kind::RATE 
+feeder: 200 ticks in 2 s; priority:n:40 jitter_p99_us:n:2613 window_max_us:n:1560 overruns:n:0 
+p50_us:n:340 p99_us:n:703 
+alerts raised in this phase: 0
 cpu_hog: 4 threads spinning at SCHED_RR prio 9 for 10 s
 == phase 3: feeder demoted to prio 5, below the hogs (expect: feeder starves, STALE alerts from vss_guard)
 feeder: no statistics update for 2 s (starved); its last published numbers are stale
-p50_us:n:329 p99_us:n:752 
-alerts raised in this phase: 20   last: last::no update for 3033 ms (limit 3000 ms) last_kind::STALE 
+p50_us:n:336 p99_us:n:710 
+alerts raised in this phase: 20   last: last::no update for 3002 ms (limit 3000 ms) last_kind::STALE 
 == restored feeder at priority 40
 
 ### 05 delta mode on a steady object (3 s)
@@ -24,51 +24,51 @@ FrontRightPressure:n:241
 RearLeftPressure:n:236
 RearRightPressure:n:237
 _seq:n:1943
-_ts:n:276617510645
+_ts:n:284752142806
 @Vehicle.Chassis.Tires
 _seq:n:2221
-_ts:n:277616988583
+_ts:n:285750557501
 @Vehicle.Chassis.Tires
 _seq:n:2499
-_ts:n:278616760924
+_ts:n:286750544771
 @Vehicle.Chassis.Tires
 _seq:n:2777
-_ts:n:279615974134
+_ts:n:287752267757
 
 ### 06 fault injection
 qnx# echo fault::tire_leak >> /pps/vss/VSPPS.Control; sleep 20; cat /pps/vss/VSPPS.Alerts
 @VSPPS.Alerts
-count:n:147
+count:n:75
 last::81 kPa below min 150
 last_path::Vehicle.Chassis.Tires.FrontLeftPressure
 last_kind::RANGE
-_ts:n:299618408783
+_ts:n:307752192131
 
 qnx# echo fault::speed_spike >> /pps/vss/VSPPS.Control; sleep 5; cat /pps/vss/VSPPS.Alerts
 @VSPPS.Alerts
-count:n:150
+count:n:78
 last::changed 159 kPa/s, limit 20
 last_path::Vehicle.Chassis.Tires.FrontLeftPressure
 last_kind::RATE
-_ts:n:300617661686
+_ts:n:308751616242
 
 qnx# echo fault::stale_steering >> /pps/vss/VSPPS.Control; sleep 3; cat /pps/vss/VSPPS.Alerts
 @VSPPS.Alerts
-count:n:151
-last::no update for 272 ms (limit 250 ms)
+count:n:79
+last::no update for 254 ms (limit 250 ms)
 last_path::Vehicle.Chassis.SteeringWheel.Angle
 last_kind::STALE
-_ts:n:305244252262
+_ts:n:313361175329
 
 qnx# echo fault::none >> /pps/vss/VSPPS.Control
 
 qnx# slog2info -b vss_guard | tail -8
-Dec 11 10:07:34.470              vss_guard.1175578               alerts      0  RANGE Vehicle.Chassis.Tires.FrontLeftPressure: 105 kPa below min 150
-Dec 11 10:07:35.470              vss_guard.1175578               alerts      0  RANGE Vehicle.Chassis.Tires.FrontLeftPressure: 97 kPa below min 150
-Dec 11 10:07:36.470              vss_guard.1175578               alerts      0  RANGE Vehicle.Chassis.Tires.FrontLeftPressure: 89 kPa below min 150
-Dec 11 10:07:37.470              vss_guard.1175578               alerts      0  RANGE Vehicle.Chassis.Tires.FrontLeftPressure: 81 kPa below min 150
-Dec 11 10:07:37.741              vss_guard.1175578               alerts      0  RATE Vehicle.Speed: changed 6187 km/h/s, limit 40
-Dec 11 10:07:37.842              vss_guard.1175578               alerts      0  RATE Vehicle.Speed: changed 6303 km/h/s, limit 40
-Dec 11 10:07:38.469              vss_guard.1175578               alerts      0  RATE Vehicle.Chassis.Tires.FrontLeftPressure: changed 159 kPa/s, limit 20
-Dec 11 10:07:43.096              vss_guard.1175578               alerts      0  STALE Vehicle.Chassis.SteeringWheel.Angle: no update for 272 ms (limit 250 ms)
+Dec 11 10:45:47.390              vss_guard.1196057               alerts      0  RANGE Vehicle.Chassis.Tires.FrontLeftPressure: 105 kPa below min 150
+Dec 11 10:45:48.391              vss_guard.1196057               alerts      0  RANGE Vehicle.Chassis.Tires.FrontLeftPressure: 97 kPa below min 150
+Dec 11 10:45:49.391              vss_guard.1196057               alerts      0  RANGE Vehicle.Chassis.Tires.FrontLeftPressure: 89 kPa below min 150
+Dec 11 10:45:50.391              vss_guard.1196057               alerts      0  RANGE Vehicle.Chassis.Tires.FrontLeftPressure: 81 kPa below min 150
+Dec 11 10:45:50.664              vss_guard.1196057               alerts      0  RATE Vehicle.Speed: changed 5970 km/h/s, limit 40
+Dec 11 10:45:50.762              vss_guard.1196057               alerts      0  RATE Vehicle.Speed: changed 6334 km/h/s, limit 40
+Dec 11 10:45:51.391              vss_guard.1196057               alerts      0  RATE Vehicle.Chassis.Tires.FrontLeftPressure: changed 159 kPa/s, limit 20
+Dec 11 10:45:56.000              vss_guard.1196057               alerts      0  STALE Vehicle.Chassis.SteeringWheel.Angle: no update for 254 ms (limit 250 ms)
 

@@ -426,24 +426,26 @@ qnx# ./rt_demo.sh
 It takes about 45 seconds. Real output from the 4-CPU VM of this codelab:
 ```
 == phase 1: idle system, feeder SCHED_FIFO 40
-feeder: 200 ticks in 2 s; priority:n:40 jitter_p99_us:n:3451 window_max_us:n:4254 overruns:n:0
-p50_us:n:332 p99_us:n:758
-alerts raised in this phase: 0   last: ...
+feeder: 200 ticks in 2 s; priority:n:40 jitter_p99_us:n:2898 window_max_us:n:4720 overruns:n:0
+p50_us:n:351 p99_us:n:724
+alerts raised in this phase: 0
 cpu_hog: 4 threads spinning at SCHED_RR prio 9 for 12 s
 == phase 2: CPU hogs on every CPU at prio 9, feeder at 40 (expect: same jitter, 0 alerts)
-feeder: 200 ticks in 2 s; priority:n:40 jitter_p99_us:n:2291 window_max_us:n:2138 overruns:n:0
-p50_us:n:329 p99_us:n:748
-alerts raised in this phase: 0   last: ...
+feeder: 200 ticks in 2 s; priority:n:40 jitter_p99_us:n:2613 window_max_us:n:1560 overruns:n:0
+p50_us:n:340 p99_us:n:703
+alerts raised in this phase: 0
 cpu_hog: 4 threads spinning at SCHED_RR prio 9 for 10 s
 == phase 3: feeder demoted to prio 5, below the hogs (expect: feeder starves, STALE alerts from vss_guard)
 feeder: no statistics update for 2 s (starved); its last published numbers are stale
-p50_us:n:329 p99_us:n:752
-alerts raised in this phase: 20   last: last::no update for 3033 ms (limit 3000 ms) last_kind::STALE
+p50_us:n:336 p99_us:n:710
+alerts raised in this phase: 20   last: last::no update for 3002 ms (limit 3000 ms) last_kind::STALE
 == restored feeder at priority 40
 ```
 1. Idle: the feeder runs at `SCHED_FIFO` 40 and completes 100 ticks a second.
 2. Every CPU loaded: `cpu_hog` starts one spinning thread per CPU at priority 9. The CPUs are 100% busy, yet the feeder still completes 100 ticks a second and no alert is raised. Your ssh session keeps working too: the shell and sshd run at the default priority 10, above the hogs. So does the broker, which runs at the priority of whoever it serves.
 3. A priority mistake: the feeder is restarted at priority 5, below the hogs, and starves. It cannot even update its own statistics, which is what the `feeder:` line reports. The guard's supervisor at 45 still runs, so STALE alerts appear.
+
+Each restart also resets the feeder's vehicle model, so the cabin temperature jumps back to 31 °C. The guard does not call that an impossible jump: the feeder numbers its writes with `_seq`, and when `_seq` starts again the guard treats it as a new publisher session (`guard_object_seq()` in `guard_core.c`) and logs `publisher of ... restarted`.
 
 Negative
 : These microseconds come from software emulation on a laptop. When the PC is busy with other programs, QEMU's timing gets worse in every phase. Compare the phases with each other, never with real hardware.
@@ -457,7 +459,7 @@ Open **http://127.0.0.1:18080/** (QEMU forwards it to port 8080 in the VM). The 
 - Click the fault buttons and watch the alerts panel.
 
 ## Inside the broker: a QNX resource manager
-Duration: 8
+Duration: 10
 
 Why did `cat`, `echo`, `ls` and your own programs talk to `/pps` without any library? Because on QNX a path can be owned by a resource manager, an ordinary process that receives the messages behind `open()`, `read()`, `write()`. Open `target/src/vsbrokerd.c`:
 
@@ -485,10 +487,24 @@ Everything that is not QNX-specific (object store, PPS text parsing, per-subscri
 cmd> qcc -Vgcc_ntox86_64 -o build\test_broker_target target\tests\test_broker_target.c
 cmd> scp -F build\vm\key\ssh_config build\test_broker_target qnxvm:/data/
 qnx# /data/test_broker_target
-wake latency over 1000 samples: p50 381.6 us, p99 491.4 us, max 651.4 us
+wake latency over 1000 samples: p50 373.1 us, p99 521.9 us, max 939.0 us
 36 passed, 0 failed
 ```
 (It needs a broker at `/pps`: run it while the stack is up.)
+
+### Strict mode: refuse bad data at the broker
+The guard reports a bad value after subscribers have read it. A resource manager can do better: it sees every `write()` before anyone else. Start the stack with the broker in strict mode:
+```nqnx# ./vspps.sh stop-all; sleep 1; VSPPS_STRICT=1 ./vspps.sh start
+qnx# echo "Speed:n:400" >> /pps/vss/Vehicle || echo refused
+refused
+qnx# echo "Sped:n:40" >> /pps/vss/Vehicle || echo refused
+refused
+qnx# cat log/vsbrokerd.log
+vsbrokerd: serving PPS-compatible objects at /pps
+vsbrokerd: strict mode: writes to /pps/vss/ must follow the VSS spec
+vsbrokerd: rejected write #1 to vss/Vehicle: Vehicle.Speed: 400 km/h outside 0..250
+vsbrokerd: rejected write #2 to vss/Vehicle: Vehicle.Sped is not in the VSS spec
+```n`vsbrokerd -s vss` installs a check on `broker_core`'s write path (`b->check`). For each line it looks the attribute up in the same generated table the guard uses (`vss_policy.c`): unknown attribute, wrong type or a value outside the range, and `io_write` returns `EINVAL`. Nothing is applied and no subscriber is woken. Now try `echo fault::tire_leak >> /pps/vss/VSPPS.Control`: the broker refuses every tyre write below 150 kPa, so the stored pressure never drops below it, and after 3 s the guard reports the tyres STALE, because their publisher is no longer getting through. Rate of change and staleness need history, so they stay with the guard. `./vspps.sh stop-all; sleep 1; ./vspps.sh start` returns to the default mode.
 
 Negative
 : vsbrokerd implements the part of PPS that VSPPS and typical clients use. It keeps objects in RAM only (no persistence across reboots) and has no `?f=` filters, server objects or backlog purge notices. It is a teaching and demo broker, not a certified replacement for QNX PPS. Every object is world-writable (0666): any local process can publish any signal or inject a fault.
@@ -522,6 +538,7 @@ Duration: 4
 | `cannot find -lslog2` | `make VSPPS_NO_SLOG2=1` (alerts still go to PPS and stdout) |
 | `pthread_setschedparam(SCHED_FIFO, ...)` fails | run as `root` |
 | alerts appear while the car is healthy | send `cat /pps/vss/VSPPS.Alerts` and `/data/vspps/log/vss_guard.log` with an issue; this is a bug |
+| `rt_demo.sh` shows about 128 ticks in 2 s instead of 200 | QEMU is on the 15.6 ms Windows timer. Start it with `qnx-qemu.cmd`, which runs `qemu-timer.ps1`; if PowerShell scripts are blocked, run `powershell -ExecutionPolicy Bypass -File target\scripts\qemu-timer.ps1 -PidFile build\vm\output\qemu.pid` |
 | jitter of several milliseconds in every phase | your PC is busy; QEMU's software emulation slows down with it. Close other heavy programs and rerun |
 | phase 3 shows no STALE alerts | check `cpu_hog` printed one thread per CPU (`pidin info` shows the CPU count); override with `HOG_THREADS=<n> ./rt_demo.sh` |
 

@@ -66,7 +66,7 @@ void guard_update(guard_t *g, const char *obj, const char *attr, const char *enc
             snprintf(msg, sizeof(msg), "%g %s above max %g", v, s->unit, s->max);
             raise_alert(g, AL_RANGE, s->path, msg);
         }
-        if (g->have[i] && s->has_max_rate && t_ns > g->last_t[i]) {
+        if (g->rate_base[i] && s->has_max_rate && t_ns > g->last_t[i]) {
             double dt = (double)(t_ns - g->last_t[i]) / 1e9;
             double rate = fabs(v - g->last_v[i]) / dt;
             if (rate > s->max_rate) {
@@ -78,7 +78,24 @@ void guard_update(guard_t *g, const char *obj, const char *attr, const char *enc
     g->last_v[i] = v;
     g->last_t[i] = t_ns;
     g->have[i] = 1;
+    g->rate_base[i] = 1;
     g->stale_reported[i] = 0;
+}
+
+int guard_object_seq(guard_t *g, const char *obj, uint64_t seq)
+{
+    int restarted = 0;
+    for (int i = 0; i < VSS_SIGNAL_COUNT; i++) {
+        if (strcmp(vss_signals[i].obj, obj) != 0) {
+            continue;
+        }
+        if (g->last_seq[i] && seq <= g->last_seq[i]) {
+            g->rate_base[i] = 0;
+            restarted = 1;
+        }
+        g->last_seq[i] = seq;
+    }
+    return restarted;
 }
 
 void guard_touch_object(guard_t *g, const char *obj, uint64_t t_ns)

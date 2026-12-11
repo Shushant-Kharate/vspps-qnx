@@ -11,6 +11,7 @@
 #include "ppsio.h"
 #include "vehicle_model.h"
 #include "vss_signals.h"
+#include "vss_policy.h"
 
 static int g_fail, g_pass;
 #define CHECK(c) do { if (c) g_pass++; else { g_fail++; printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); } } while (0)
@@ -243,6 +244,24 @@ static void test_delta_mode(void)
     CHECK(g_alerts[AL_STALE] >= 1 && g.stale_reported[VSS_ID_VEHICLE_SPEED] == 1);
     guard_touch_object(&g, "Vehicle", 9 * s + 1);
     CHECK(g.stale_reported[VSS_ID_VEHICLE_SPEED] == 0);
+
+    /* a restarted publisher (_seq not increasing) is a new session: no RATE across the restart */
+    memset(g_alerts, 0, sizeof(g_alerts));
+    guard_init(&g, on_alert, NULL);
+    CHECK(guard_object_seq(&g, "Vehicle.Cabin.HVAC", 500) == 0);
+    guard_update(&g, "Vehicle.Cabin.HVAC", "AmbientAirTemperature", "n", "24", 10 * s);
+    CHECK(guard_object_seq(&g, "Vehicle.Cabin.HVAC", 501) == 0);
+    guard_update(&g, "Vehicle.Cabin.HVAC", "AmbientAirTemperature", "n", "24.1", 11 * s);
+    CHECK(guard_object_seq(&g, "Vehicle.Cabin.HVAC", 3) == 1);       /* feeder restarted */
+    guard_update(&g, "Vehicle.Cabin.HVAC", "AmbientAirTemperature", "n", "31", 12 * s);   /* model reset */
+    CHECK(g_alerts[AL_RATE] == 0);
+    CHECK(guard_object_seq(&g, "Vehicle.Cabin.HVAC", 4) == 0);
+    guard_update(&g, "Vehicle.Cabin.HVAC", "AmbientAirTemperature", "n", "40", 13 * s);   /* 9 C/s in-session: RATE */
+    CHECK(g_alerts[AL_RATE] == 1);
+    /* range is still checked on the first value after a restart */
+    CHECK(guard_object_seq(&g, "Vehicle.Cabin.HVAC", 1) == 1);
+    guard_update(&g, "Vehicle.Cabin.HVAC", "AmbientAirTemperature", "n", "99", 14 * s);
+    CHECK(g_alerts[AL_RANGE] == 1 && g_alerts[AL_RATE] == 1);
 }
 
 /* --- gateway write policy ------------------------------------------------ */
@@ -385,7 +404,51 @@ static void test_broker(void)
     CHECK(y2 == y && y2->n == 0);
 }
 
+/* --- strict mode: broker write policy from the VSS table ----------------- */
+static int strict_cb(void *ctx, const bk_obj_t *o, const char *attr, const char *enc, const char *val)
+{
+    char why[160];
+    if (strcmp(o->dir, "vss") != 0) return 0;
+    int rc = vss_policy_check(o->name, attr, enc, val, why, sizeof(why));
+    if (rc && ctx) snprintf((char *)ctx, 160, "%s", why);
+    return rc;
+}
 
+static void test_strict(void)
+{
+    char why[160];
+    CHECK(vss_policy_check("Vehicle", "Speed", "n", "120", why, sizeof(why)) == 0);
+    CHECK(vss_policy_check("Vehicle", "Speed", "n", "400", why, sizeof(why)) == EINVAL && strstr(why, "outside 0..250"));
+    CHECK(vss_policy_check("Vehicle", "Speed", "n", "-1", why, sizeof(why)) == EINVAL);
+    CHECK(vss_policy_check("Vehicle", "Speed", "n", "nan", why, sizeof(why)) == EINVAL);
+    CHECK(vss_policy_check("Vehicle", "Speed", "", "fast", why, sizeof(why)) == EINVAL);
+    CHECK(vss_policy_check("Vehicle", "Sped", "n", "1", why, sizeof(why)) == EINVAL && strstr(why, "not in the VSS spec"));
+    CHECK(vss_policy_check("Vehicle.Powertrain.Transmission", "SelectedGear", "n", "0.5", why, sizeof(why)) == EINVAL);
+    CHECK(vss_policy_check("Vehicle.Powertrain.Transmission", "SelectedGear", "n", "-1", why, sizeof(why)) == 0);
+    CHECK(vss_policy_check("Vehicle.ADAS.ABS", "IsEngaged", "b", "true", why, sizeof(why)) == 0);
+    CHECK(vss_policy_check("Vehicle.ADAS.ABS", "IsEngaged", "n", "1", why, sizeof(why)) == EINVAL);
+    CHECK(vss_policy_check("Vehicle.VehicleIdentification", "VIN", "", "ABC", why, sizeof(why)) == 0);
+    CHECK(vss_policy_check("Vehicle", "_ts", "n", "123", why, sizeof(why)) == 0);
+    CHECK(vss_policy_check("VSPPS.Control", "fault", "", "tire_leak", why, sizeof(why)) == 0);
+
+    /* in the broker: a refused line refuses the whole write, other directories are not checked */
+    broker_t *b = &g_bk;
+    bk_init(b);
+    char reason[160] = "";
+    b->check = strict_cb;
+    b->check_ctx = reason;
+    int err;
+    CHECK(bk_mkdir(b, "vss") == 0 && bk_mkdir(b, "other") == 0);
+    bk_obj_t *v = bk_create(b, "vss/Vehicle", &err);
+    bk_obj_t *z = bk_create(b, "other/Vehicle", &err);
+    CHECK(v && z && bk_write(b, v, "Speed:n:50\n_seq:n:1\n", 20) == 0);
+    uint64_t gen = b->gen;
+    const char *w = "Speed:n:51\nTraveledDistance:n:9\nSpeed:n:400\n";
+    CHECK(bk_write(b, v, w, strlen(w)) == EINVAL && b->gen == gen && strstr(reason, "Vehicle.Speed"));
+    char out[256];
+    CHECK(bk_render_full(v, out, sizeof(out)) > 0 && strstr(out, "Speed:n:50") && !strstr(out, "TraveledDistance"));
+    CHECK(bk_write(b, z, "Speed:n:400\n", 12) == 0);                     /* outside the strict dir */
+}
 int main(void)
 {
     test_ppsio();
@@ -395,6 +458,7 @@ int main(void)
     test_model();
     test_delta_mode();
     test_broker();
+    test_strict();
     printf("%d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

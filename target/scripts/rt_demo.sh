@@ -40,7 +40,12 @@ show() {
         echo "feeder: $((t2 - t1)) ticks in 2 s; $(grep -E "jitter_p99_us|window_max_us|overruns|priority" "$ROOT/VSPPS.Feeder" | tr '\n' ' ')"
     fi
     grep -E "p50_us|p99_us" "$ROOT/VSPPS.Latency" | tr '\n' ' '; echo
-    echo "alerts raised in this phase: $((now - PHASE_START))   last: $(grep -E '^last(_kind)?:' "$ROOT/VSPPS.Alerts" | tr '\n' ' ')"
+    n=$((now - PHASE_START))
+    if [ "$n" -gt 0 ]; then
+        echo "alerts raised in this phase: $n   last: $(grep -E '^last(_kind)?:' "$ROOT/VSPPS.Alerts" | tr '\n' ' ')"
+    else
+        echo "alerts raised in this phase: 0"
+    fi
 }
 
 restart_feeder() {
