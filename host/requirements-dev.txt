@@ -1,0 +1,2 @@
+pytest>=8
+ziglang>=0.13  # optional: off-target C checks (tools/check_c.py)

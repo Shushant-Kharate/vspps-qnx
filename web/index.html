@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VSPPS Cockpit - COVESA VSS on QNX PPS</title>
+<style>
+  :root {
+    --bg: #0d1117; --panel: #161b22; --line: #30363d; --text: #e6edf3; --muted: #8b949e;
+    --accent: #2f81f7; --ok: #3fb950; --warn: #d29922; --bad: #f85149; --regen: #a371f7;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { display: flex; align-items: center; gap: 16px; padding: 10px 18px; border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 17px; margin: 0; letter-spacing: .3px; }
+  header .sub { color: var(--muted); font-size: 12px; }
+  .badge { padding: 2px 8px; border-radius: 10px; font-size: 12px; font-weight: 600; border: 1px solid var(--line); }
+  .badge.qnx { background: #12361f; color: var(--ok); border-color: #1f6f3a; }
+  .badge.mock { background: #3b2e0a; color: var(--warn); border-color: #6b5312; }
+  .badge.down { background: #3d1214; color: var(--bad); border-color: #7a2125; }
+  .spacer { flex: 1; }
+  main { display: grid; grid-template-columns: 1.25fr 1fr 0.9fr; gap: 14px; padding: 14px 18px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+  .panel h2 { margin: 0 0 10px; font-size: 12px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); font-weight: 600; }
+  .cluster { display: grid; grid-template-columns: 220px 1fr; gap: 14px; align-items: center; }
+  .gauge text { fill: var(--text); }
+  .kv { display: grid; grid-template-columns: 1fr auto; gap: 6px 10px; }
+  .kv .k { color: var(--muted); }
+  .kv .v { font-variant-numeric: tabular-nums; text-align: right; font-weight: 600; }
+  .bar { height: 8px; background: #21262d; border-radius: 4px; overflow: hidden; margin-top: 3px; position: relative; }
+  .bar > div { height: 100%; background: var(--accent); width: 0; transition: width .1s linear; }
+  .gear { display: flex; gap: 6px; }
+  .gear span { padding: 2px 8px; border-radius: 4px; color: var(--muted); border: 1px solid var(--line); font-weight: 700; }
+  .gear span.on { color: var(--bg); background: var(--text); }
+  .big { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .stat { background: #0d1117; border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
+  .stat .l { color: var(--muted); font-size: 11px; }
+  .stat .n { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .stat .u { color: var(--muted); font-size: 11px; margin-left: 2px; }
+  canvas { width: 100%; height: 90px; display: block; margin-top: 8px; background: #0d1117; border: 1px solid var(--line); border-radius: 6px; }
+  .alerts { max-height: 210px; overflow: auto; font-size: 13px; }
+  .alert { display: grid; grid-template-columns: 64px 70px 1fr; gap: 8px; padding: 5px 0; border-bottom: 1px solid var(--line); }
+  .alert .t { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .tag { font-size: 11px; font-weight: 700; border-radius: 4px; padding: 1px 6px; text-align: center; }
+  .tag.RANGE, .tag.STALE { background: #3d1214; color: var(--bad); }
+  .tag.RATE, .tag.TYPE, .tag.UNKNOWN { background: #3b2e0a; color: var(--warn); }
+  .empty { color: var(--muted); font-style: italic; }
+  button, select { background: #21262d; color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; cursor: pointer; font: inherit; }
+  button:hover { border-color: var(--accent); }
+  button.danger { border-color: #7a2125; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
+  input[type=range] { width: 100%; }
+  .note { color: var(--muted); font-size: 12px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th, td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { color: var(--muted); font-weight: 600; position: sticky; top: 0; background: var(--panel); }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  td.path { font-family: ui-monospace, Consolas, monospace; }
+  tr.flash td { background: #132339; }
+  .kind { font-size: 11px; color: var(--muted); }
+  .kind.actuator { color: var(--accent); }
+  .wide { grid-column: 1 / -1; max-height: 360px; overflow: auto; }
+  @media (max-width: 1100px) { main { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>VSPPS Cockpit</h1>
+    <div class="sub">COVESA Vehicle Signal Specification on QNX Persistent Publish/Subscribe</div>
+  </div>
+  <span id="mode" class="badge down">connecting</span>
+  <span class="spacer"></span>
+  <span class="sub" id="root"></span>
+  <span class="sub" id="rate"></span>
+</header>
+
+<main>
+  <section class="panel">
+    <h2>Instrument cluster</h2>
+    <div class="cluster">
+      <svg class="gauge" viewBox="0 0 220 180" width="220" height="180" aria-label="speed gauge">
+        <path d="M 30 150 A 90 90 0 1 1 190 150" fill="none" stroke="#21262d" stroke-width="14" stroke-linecap="round"/>
+        <path id="speedArc" d="M 30 150 A 90 90 0 1 1 190 150" fill="none" stroke="#2f81f7" stroke-width="14" stroke-linecap="round" pathLength="100" stroke-dasharray="0 100"/>
+        <text id="speedTxt" x="110" y="112" text-anchor="middle" font-size="44" font-weight="700">0</text>
+        <text x="110" y="134" text-anchor="middle" font-size="13" fill="#8b949e" style="fill:#8b949e">km/h</text>
+      </svg>
+      <div class="kv">
+        <span class="k">Gear</span><span class="v"><span class="gear"><span id="gR">R</span><span id="gN">P</span><span id="gD">D</span></span></span>
+        <span class="k">Motor power</span><span class="v" id="power">-</span>
+        <span class="k" style="grid-column:1/-1"><div class="bar"><div id="powerBar"></div></div></span>
+        <span class="k">Battery</span><span class="v" id="soc">-</span>
+        <span class="k" style="grid-column:1/-1"><div class="bar"><div id="socBar" style="background:var(--ok)"></div></div></span>
+        <span class="k">Range</span><span class="v" id="range">-</span>
+        <span class="k">Motor</span><span class="v" id="rpm">-</span>
+        <span class="k">Steering</span><span class="v" id="steer">-</span>
+        <span class="k">Pedals (acc / brake)</span><span class="v" id="pedals">-</span>
+        <span class="k">Cabin / outside</span><span class="v" id="temps">-</span>
+        <span class="k">Tires FL FR RL RR (kPa)</span><span class="v" id="tires">-</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>Real-time health</h2>
+    <div class="stats">
+      <div class="stat"><div class="l">Feeder jitter p99</div><span class="n" id="jp99">-</span><span class="u">us</span></div>
+      <div class="stat"><div class="l">Jitter max (last 1 s)</div><span class="n" id="jwin">-</span><span class="u">us</span></div>
+      <div class="stat"><div class="l">Overruns</div><span class="n" id="overruns">-</span></div>
+      <div class="stat"><div class="l">PPS latency p50</div><span class="n" id="lp50">-</span><span class="u">us</span></div>
+      <div class="stat"><div class="l">PPS latency p99</div><span class="n" id="lp99">-</span><span class="u">us</span></div>
+      <div class="stat"><div class="l">Feeder priority</div><span class="n" id="prio">-</span></div>
+    </div>
+    <canvas id="spark" width="600" height="90"></canvas>
+    <div class="note">Per-second worst-case loop jitter of <code>vss_feeder</code> (pulse-driven timer). Publish-to-subscribe latency measured by <code>vss_guard</code> from the <code>_ts</code> attribute.</div>
+    <h2 style="margin-top:14px">Guard alerts <span id="alertCount" class="badge">0</span></h2>
+    <div class="alerts" id="alerts"><div class="empty">No alerts. Inject a fault to see the guard react.</div></div>
+  </section>
+
+  <section class="panel">
+    <h2>Actuators (written to PPS)</h2>
+    <div class="note">Only signals the VSS spec marks as <b>actuator</b> are writable; the gateway checks the declared range.</div>
+    <div class="row" style="margin-top:12px"><span>Driver temperature</span><span class="spacer"></span><b id="hvacVal">-</b></div>
+    <input type="range" id="hvac" min="16" max="30" step="0.5" value="21">
+    <div class="row"><span>Low beam</span><span class="spacer"></span><button id="beam">-</button></div>
+    <div class="row"><button id="badWrite" title="tries to write a sensor; the gateway must refuse">Try to write Vehicle.Speed</button></div>
+    <div class="note" id="writeResult"></div>
+    <h2 style="margin-top:18px">Fault injection</h2>
+    <div class="note">Writes <code>VSPPS.Control</code>; <code>vss_feeder</code> reacts, <code>vss_guard</code> must detect it.</div>
+    <div class="row" id="faults"></div>
+    <div class="note">Active: <b id="faultNow">none</b></div>
+  </section>
+
+  <section class="panel wide">
+    <h2>Signal bus: <span id="sigCount"></span></h2>
+    <table>
+      <thead><tr><th>VSS path</th><th>PPS object : attribute</th><th>kind</th><th class="num">value</th><th>unit</th><th class="num">rate Hz</th><th class="num">age ms</th></tr></thead>
+      <tbody id="sigs"></tbody>
+    </table>
+  </section>
+</main>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const state = {};            // obj -> {attr: value}
+const lastSeen = {};         // path -> ms
+const rows = {};             // path -> tr
+let spec = null, events = 0, alertsSeen = 0;
+const spark = [];
+
+function val(path) {
+  const i = path.lastIndexOf(".");
+  const o = state[path.slice(0, i)];
+  return o ? o[path.slice(i + 1)] : undefined;
+}
+const fmt = (v, d = 1) => (typeof v === "number" ? v.toFixed(d) : v === undefined ? "-" : String(v));
+
+async function post(url, body) {
+  const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  return r.json().catch(() => ({ ok: false, error: r.status }));
+}
+
+function buildTable() {
+  const tb = $("sigs");
+  tb.innerHTML = "";
+  for (const s of spec.signals) {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `<td class="path">${s.path}</td><td class="path">${s.obj} : ${s.attr}</td>` +
+      `<td><span class="kind ${s.kind}">${s.kind}</span></td><td class="num">-</td><td>${s.unit || ""}</td>` +
+      `<td class="num">${s.rate_hz || ""}</td><td class="num">-</td>`;
+    tb.appendChild(tr);
+    rows[s.path] = tr;
+  }
+  $("sigCount").textContent = `${spec.signals.length} VSS signals in ${new Set(spec.signals.map(s => s.obj)).size} PPS objects`;
+}
+
+function renderCluster() {
+  const speed = val("Vehicle.Speed") ?? 0;
+  $("speedTxt").textContent = Math.round(speed);
+  $("speedArc").setAttribute("stroke-dasharray", `${Math.min(100, speed / 200 * 100)} 100`);
+  const g = val("Vehicle.Powertrain.Transmission.SelectedGear");
+  $("gR").className = g === -1 ? "on" : ""; $("gN").className = g === 0 ? "on" : ""; $("gD").className = g === 1 ? "on" : "";
+  const p = val("Vehicle.Powertrain.ElectricMotor.Power");
+  $("power").textContent = p === undefined ? "-" : `${fmt(p)} kW${p < 0 ? " regen" : ""}`;
+  $("powerBar").style.width = `${Math.min(100, Math.abs(p || 0) / 150 * 100)}%`;
+  $("powerBar").style.background = p < 0 ? "var(--regen)" : "var(--accent)";
+  const soc = val("Vehicle.Powertrain.TractionBattery.StateOfCharge.Current");
+  $("soc").textContent = soc === undefined ? "-" : `${fmt(soc, 2)} %  ${fmt(val("Vehicle.Powertrain.TractionBattery.CurrentVoltage"))} V`;
+  $("socBar").style.width = `${soc || 0}%`;
+  $("range").textContent = `${fmt(val("Vehicle.Powertrain.Range"), 0)} km`;
+  $("rpm").textContent = `${fmt(val("Vehicle.Powertrain.ElectricMotor.Speed"), 0)} rpm`;
+  $("steer").textContent = `${fmt(val("Vehicle.Chassis.SteeringWheel.Angle"), 0)} deg`;
+  $("pedals").textContent = `${fmt(val("Vehicle.Chassis.Accelerator.PedalPosition"), 0)} / ${fmt(val("Vehicle.Chassis.Brake.PedalPosition"), 0)} %` +
+    (val("Vehicle.ADAS.ABS.IsEngaged") ? "  ABS" : "");
+  $("temps").textContent = `${fmt(val("Vehicle.Cabin.HVAC.AmbientAirTemperature"))} / ${fmt(val("Vehicle.Exterior.AirTemperature"))} C`;
+  const t = ["FrontLeft", "FrontRight", "RearLeft", "RearRight"].map(w => val(`Vehicle.Chassis.Tires.${w}Pressure`));
+  $("tires").innerHTML = t.map(x => x !== undefined && x < 150 ? `<span style="color:var(--bad)">${x}</span>` : fmt(x, 0)).join(" ");
+  const hv = val("Vehicle.Cabin.HVAC.Station.Row1.Driver.Temperature");
+  $("hvacVal").textContent = `${fmt(hv)} C`;
+  if (document.activeElement !== $("hvac") && hv !== undefined) $("hvac").value = hv;
+  const beam = val("Vehicle.Body.Lights.Beam.Low.IsOn");
+  $("beam").textContent = beam ? "ON" : "OFF";
+}
+
+function renderStats() {
+  const f = state["VSPPS.Feeder"] || {}, l = state["VSPPS.Latency"] || {};
+  $("jp99").textContent = fmt(f.jitter_p99_us, 0); $("jwin").textContent = fmt(f.window_max_us ?? f.jitter_max_us, 0);
+  $("overruns").textContent = fmt(f.overruns, 0); $("prio").textContent = f.priority === 0 ? "host" : fmt(f.priority, 0);
+  $("lp50").textContent = fmt(l.p50_us, 0); $("lp99").textContent = fmt(l.p99_us, 0);
+  $("faultNow").textContent = (state["VSPPS.Control"] || {}).fault || "none";
+}
+
+function drawSpark() {
+  const c = $("spark"), ctx = c.getContext("2d");
+  ctx.clearRect(0, 0, c.width, c.height);
+  if (!spark.length) return;
+  const max = Math.max(100, ...spark);
+  ctx.strokeStyle = "#30363d"; ctx.fillStyle = "#8b949e"; ctx.font = "11px sans-serif";
+  ctx.fillText(`${Math.round(max)} us`, 4, 12);
+  ctx.strokeStyle = "#3fb950"; ctx.lineWidth = 2; ctx.beginPath();
+  spark.forEach((v, i) => {
+    const x = (i / 59) * (c.width - 8) + 4, y = c.height - 6 - (v / max) * (c.height - 20);
+    i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+  });
+  ctx.stroke();
+}
+
+function addAlert(a) {
+  const box = $("alerts");
+  if (alertsSeen === 0) box.innerHTML = "";
+  alertsSeen++;
+  const d = document.createElement("div");
+  d.className = "alert";
+  d.innerHTML = `<span class="t">${new Date().toLocaleTimeString()}</span><span class="tag ${a.last_kind}">${a.last_kind}</span>` +
+    `<span><b>${a.last_path}</b><br><span class="note">${a.last}</span></span>`;
+  box.prepend(d);
+  while (box.children.length > 60) box.lastChild.remove();
+  $("alertCount").textContent = a.count;
+}
+
+function onPps(msg) {
+  events++;
+  const o = (state[msg.o] = state[msg.o] || {});
+  Object.assign(o, msg.a);
+  const now = performance.now();
+  for (const k of Object.keys(msg.a)) {
+    const path = `${msg.o}.${k}`;
+    lastSeen[path] = now;
+    const tr = rows[path];
+    if (tr) {
+      const v = msg.a[k];
+      tr.children[3].textContent = typeof v === "number" ? (Number.isInteger(v) ? v : v.toFixed(2)) : String(v);
+      tr.classList.add("flash");
+      setTimeout(() => tr.classList.remove("flash"), 120);
+    }
+  }
+  // PPS delta mode leaves out unchanged values; a block stamped by the feeder (_ts) still proves
+  // that every signal of the object is current, so a steady value does not look old.
+  if (msg.a._ts !== undefined && spec) {
+    for (const s of spec.signals) if (s.obj === msg.o) lastSeen[s.path] = now;
+  }
+  if (msg.o === "VSPPS.Alerts" && msg.a.last_kind) addAlert(o);
+  if (msg.o === "VSPPS.Feeder") { spark.push(msg.a.window_max_us ?? msg.a.jitter_max_us ?? 0); if (spark.length > 60) spark.shift(); drawSpark(); }
+}
+
+function connect() {
+  const es = new EventSource("/api/stream");
+  es.addEventListener("hello", (e) => {
+    const h = JSON.parse(e.data);
+    const m = $("mode");
+    m.className = `badge ${h.mode === "qnx" ? "qnx" : "mock"}`;
+    m.textContent = h.mode === "qnx" ? "LIVE: QNX 8.0 target" : "MOCK MODE: host simulation, no real-time";
+  });
+  es.addEventListener("pps", (e) => onPps(JSON.parse(e.data)));
+  es.onerror = () => { $("mode").className = "badge down"; $("mode").textContent = "disconnected, retrying"; };
+}
+
+async function main() {
+  spec = await (await fetch("/api/spec")).json();
+  $("root").textContent = `PPS root ${spec.root}`;
+  buildTable();
+  const snap = await (await fetch("/api/snapshot")).json();
+  for (const [o, a] of Object.entries(snap)) onPps({ o, a });
+  for (const f of spec.faults) {
+    const b = document.createElement("button");
+    b.textContent = f.replace("_", " ");
+    if (f !== "none") b.className = "danger";
+    b.onclick = () => post("/api/fault", { fault: f });
+    $("faults").appendChild(b);
+  }
+  $("hvac").onchange = async (e) => {
+    const r = await post("/api/set", { path: "Vehicle.Cabin.HVAC.Station.Row1.Driver.Temperature", value: Number(e.target.value) });
+    $("writeResult").textContent = r.ok ? "HVAC target written to PPS" : `refused: ${r.error}`;
+  };
+  $("beam").onclick = async () => {
+    const r = await post("/api/set", { path: "Vehicle.Body.Lights.Beam.Low.IsOn", value: !val("Vehicle.Body.Lights.Beam.Low.IsOn") });
+    $("writeResult").textContent = r.ok ? "low beam written to PPS" : `refused: ${r.error}`;
+  };
+  $("badWrite").onclick = async () => {
+    const r = await post("/api/set", { path: "Vehicle.Speed", value: 10 });
+    $("writeResult").textContent = r.ok ? "unexpected: sensor write accepted" : `gateway refused: ${r.error}`;
+  };
+  connect();
+  let lastEvents = 0;
+  setInterval(() => {
+    renderCluster(); renderStats();
+    const now = performance.now();
+    for (const [p, tr] of Object.entries(rows)) tr.children[6].textContent = lastSeen[p] ? Math.round(now - lastSeen[p]) : "-";
+  }, 100);
+  setInterval(() => { $("rate").textContent = `${events - lastEvents} PPS events/s`; lastEvents = events; }, 1000);
+}
+main().catch((e) => { $("mode").className = "badge down"; $("mode").textContent = `error: ${e}`; });
+</script>
+</body>
+</html>

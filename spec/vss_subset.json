@@ -1,0 +1,151 @@
+{
+  "Vehicle": {
+    "type": "branch",
+    "description": "VSPPS demo subset of a VSS-style vehicle tree. Authored for this project in the COVESA VSS JSON export layout; x-vspps-* keys are VSPPS extensions.",
+    "children": {
+      "Speed": {"type": "sensor", "datatype": "float", "unit": "km/h", "min": 0, "max": 250, "description": "Vehicle speed.", "x-vspps-rate-hz": 50, "x-vspps-max-rate": 40},
+      "TraveledDistance": {"type": "sensor", "datatype": "float", "unit": "km", "min": 0, "description": "Odometer.", "x-vspps-rate-hz": 1},
+      "VehicleIdentification": {
+        "type": "branch", "description": "Static identification.",
+        "children": {
+          "VIN": {"type": "attribute", "datatype": "string", "description": "Vehicle identification number.", "default": "VSPPS0DEMO0000001"}
+        }
+      },
+      "Powertrain": {
+        "type": "branch", "description": "Electric powertrain.",
+        "children": {
+          "Range": {"type": "sensor", "datatype": "float", "unit": "km", "min": 0, "max": 1000, "description": "Remaining range.", "x-vspps-rate-hz": 1},
+          "ElectricMotor": {
+            "type": "branch", "description": "Traction motor.",
+            "children": {
+              "Speed": {"type": "sensor", "datatype": "int32", "unit": "rpm", "min": -20000, "max": 20000, "description": "Motor speed.", "x-vspps-rate-hz": 50, "x-vspps-max-rate": 6000},
+              "Power": {"type": "sensor", "datatype": "float", "unit": "kW", "min": -150, "max": 250, "description": "Motor power, negative while regenerating.", "x-vspps-rate-hz": 50, "x-vspps-max-rate": 400}
+            }
+          },
+          "TractionBattery": {
+            "type": "branch", "description": "High-voltage battery.",
+            "children": {
+              "CurrentVoltage": {"type": "sensor", "datatype": "float", "unit": "V", "min": 250, "max": 450, "description": "Pack voltage.", "x-vspps-rate-hz": 10, "x-vspps-max-rate": 80},
+              "CurrentCurrent": {"type": "sensor", "datatype": "float", "unit": "A", "min": -400, "max": 600, "description": "Pack current, negative while charging.", "x-vspps-rate-hz": 10, "x-vspps-max-rate": 1500},
+              "StateOfCharge": {
+                "type": "branch", "description": "State of charge.",
+                "children": {
+                  "Current": {"type": "sensor", "datatype": "float", "unit": "percent", "min": 0, "max": 100, "description": "Current state of charge.", "x-vspps-rate-hz": 1, "x-vspps-max-rate": 1}
+                }
+              },
+              "Temperature": {
+                "type": "branch", "description": "Pack temperature.",
+                "children": {
+                  "Average": {"type": "sensor", "datatype": "float", "unit": "celsius", "min": -40, "max": 60, "description": "Average cell temperature.", "x-vspps-rate-hz": 1, "x-vspps-max-rate": 2}
+                }
+              }
+            }
+          },
+          "Transmission": {
+            "type": "branch", "description": "Drive selector.",
+            "children": {
+              "SelectedGear": {"type": "sensor", "datatype": "int8", "min": -1, "max": 1, "description": "-1 reverse, 0 neutral/park, 1 drive.", "x-vspps-rate-hz": 2}
+            }
+          }
+        }
+      },
+      "Chassis": {
+        "type": "branch", "description": "Chassis.",
+        "children": {
+          "SteeringWheel": {
+            "type": "branch", "description": "Steering.",
+            "children": {
+              "Angle": {"type": "sensor", "datatype": "int16", "unit": "degrees", "min": -540, "max": 540, "description": "Steering wheel angle, positive is left.", "x-vspps-rate-hz": 50, "x-vspps-max-rate": 720}
+            }
+          },
+          "Accelerator": {
+            "type": "branch", "description": "Accelerator pedal.",
+            "children": {
+              "PedalPosition": {"type": "sensor", "datatype": "uint8", "unit": "percent", "min": 0, "max": 100, "description": "Accelerator pedal position.", "x-vspps-rate-hz": 50, "x-vspps-max-rate": 400}
+            }
+          },
+          "Brake": {
+            "type": "branch", "description": "Brake pedal.",
+            "children": {
+              "PedalPosition": {"type": "sensor", "datatype": "uint8", "unit": "percent", "min": 0, "max": 100, "description": "Brake pedal position.", "x-vspps-rate-hz": 50, "x-vspps-max-rate": 400}
+            }
+          },
+          "Tires": {
+            "type": "branch", "description": "Flattened tire pressures (VSS uses Axle.RowN.Wheel.Side.Tire.Pressure).",
+            "children": {
+              "FrontLeftPressure": {"type": "sensor", "datatype": "uint16", "unit": "kPa", "min": 150, "max": 350, "description": "Front-left tire pressure.", "x-vspps-rate-hz": 1, "x-vspps-max-rate": 20},
+              "FrontRightPressure": {"type": "sensor", "datatype": "uint16", "unit": "kPa", "min": 150, "max": 350, "description": "Front-right tire pressure.", "x-vspps-rate-hz": 1, "x-vspps-max-rate": 20},
+              "RearLeftPressure": {"type": "sensor", "datatype": "uint16", "unit": "kPa", "min": 150, "max": 350, "description": "Rear-left tire pressure.", "x-vspps-rate-hz": 1, "x-vspps-max-rate": 20},
+              "RearRightPressure": {"type": "sensor", "datatype": "uint16", "unit": "kPa", "min": 150, "max": 350, "description": "Rear-right tire pressure.", "x-vspps-rate-hz": 1, "x-vspps-max-rate": 20}
+            }
+          }
+        }
+      },
+      "ADAS": {
+        "type": "branch", "description": "Driver assistance.",
+        "children": {
+          "ABS": {
+            "type": "branch", "description": "Anti-lock braking.",
+            "children": {
+              "IsEngaged": {"type": "sensor", "datatype": "boolean", "description": "ABS is actively regulating.", "x-vspps-rate-hz": 10}
+            }
+          }
+        }
+      },
+      "Exterior": {
+        "type": "branch", "description": "Exterior.",
+        "children": {
+          "AirTemperature": {"type": "sensor", "datatype": "float", "unit": "celsius", "min": -40, "max": 60, "description": "Outside air temperature.", "x-vspps-rate-hz": 1, "x-vspps-max-rate": 1}
+        }
+      },
+      "Cabin": {
+        "type": "branch", "description": "Cabin.",
+        "children": {
+          "HVAC": {
+            "type": "branch", "description": "Climate control.",
+            "children": {
+              "AmbientAirTemperature": {"type": "sensor", "datatype": "float", "unit": "celsius", "min": -40, "max": 60, "description": "Cabin air temperature.", "x-vspps-rate-hz": 1, "x-vspps-max-rate": 2},
+              "Station": {
+                "type": "branch", "description": "Climate stations.",
+                "children": {
+                  "Row1": {
+                    "type": "branch", "description": "Front row.",
+                    "children": {
+                      "Driver": {
+                        "type": "branch", "description": "Driver zone.",
+                        "children": {
+                          "Temperature": {"type": "actuator", "datatype": "float", "unit": "celsius", "min": 16, "max": 30, "description": "Driver target temperature.", "default": 21}
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "Body": {
+        "type": "branch", "description": "Body.",
+        "children": {
+          "Lights": {
+            "type": "branch", "description": "Lights.",
+            "children": {
+              "Beam": {
+                "type": "branch", "description": "Headlamp beams.",
+                "children": {
+                  "Low": {
+                    "type": "branch", "description": "Low beam.",
+                    "children": {
+                      "IsOn": {"type": "actuator", "datatype": "boolean", "description": "Low beam on.", "default": false}
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
